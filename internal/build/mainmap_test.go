@@ -33,7 +33,7 @@ func TestEDuke32StartsMainMap(t *testing.T) {
 	l := Launch{Game: GameBySlug("duke3d"), DataDir: "/data", Groups: []string{"/lib/boom!op.zip"},
 		Map: MainMap([]string{"Boom!Op/Bonus/bonus boom.map", "Boom!Op/boom!op.map"}, "boom!op", "boom!op.zip")}
 	args := l.Args(quake.Port{Name: "EDuke32"})
-	want := []string{"-j", "/data", "-g", "/lib/boom!op.zip", "-map", "Boom!Op/boom!op.map"}
+	want := []string{"-nosetup", "-j", "/data", "-g", "/lib/boom!op.zip", "-map", "Boom!Op/boom!op.map"}
 	if len(args) != len(want) {
 		t.Fatalf("args = %q, want %q", args, want)
 	}

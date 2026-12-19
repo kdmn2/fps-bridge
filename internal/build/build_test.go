@@ -49,13 +49,13 @@ func TestFindDataAndInspect(t *testing.T) {
 	}
 
 	l := Launch{Game: g, DataDir: duke, Groups: []string{"/lib/dep.zip", z}, Map: "maps/e1l1.map", Con: "GAME.CON", Def: "mod.def"}
-	if got := strings.Join(l.Args(quake.Port{Name: "EDuke32"}), " "); got != "-j "+duke+" -gamegrp duke3d.grp -g /lib/dep.zip -g "+z+" -x GAME.CON -h mod.def -map maps/e1l1.map" {
+	if got := strings.Join(l.Args(quake.Port{Name: "EDuke32"}), " "); got != "-nosetup -j "+duke+" -gamegrp duke3d.grp -g /lib/dep.zip -g "+z+" -x GAME.CON -h mod.def -map maps/e1l1.map" {
 		t.Fatalf("eduke32 args = %s", got)
 	}
 	if got := strings.Join(l.Args(quake.Port{Name: "Raze"}), " "); got != "-gamegrp "+filepath.Join(duke, "duke3d.grp")+" -file /lib/dep.zip -file "+z+" -map maps/e1l1.map" {
 		t.Fatalf("raze args = %s", got)
 	}
-	if got := strings.Join((Launch{Game: GameBySlug("blood"), DataDir: "/b", Groups: []string{"/m.zip"}}).Args(quake.Port{Name: "NBlood"}), " "); got != "-j /b -g /m.zip" {
+	if got := strings.Join((Launch{Game: GameBySlug("blood"), DataDir: "/b", Groups: []string{"/m.zip"}}).Args(quake.Port{Name: "NBlood"}), " "); got != "-nosetup -j /b -g /m.zip" {
 		t.Fatalf("nblood args = %s", got)
 	}
 	if !g.Runs("raze") || g.Runs("NBlood") {

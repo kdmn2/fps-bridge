@@ -298,8 +298,11 @@ func (l Launch) Args(p quake.Port) []string {
 			args = append(args, "-file", g)
 		}
 	default:
-		// EDuke32 and the ports derived from it: a search folder, the main group, then the mod's
-		// groups, CON and DEF.
+		// EDuke32 and the ports derived from it: no startup window (fps-bridge already picks the
+		// data and the map, and its window is no use with a controller; an eduke32.cfg with
+		// ForceSetup = 1 shows it on every start), a search folder, the main group, then the
+		// mod's groups, CON and DEF.
+		args = append(args, "-nosetup")
 		if l.DataDir != "" {
 			args = append(args, "-j", l.DataDir)
 		}
