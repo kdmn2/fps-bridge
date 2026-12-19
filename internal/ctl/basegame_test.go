@@ -2,6 +2,7 @@ package ctl
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -98,5 +99,29 @@ func TestMarkMissingAndNote(t *testing.T) {
 	}
 	if got := cols[0].MissingNote("quake"); got != "" {
 		t.Fatalf("Quake note = %q, want none", got)
+	}
+}
+
+func TestRunBetweenSavesSwappedKeepsPackageSaves(t *testing.T) {
+	root := t.TempDir()
+	port := filepath.Join(root, "eduke32")
+	touch(t, filepath.Join(port, "base.esv"))
+	swap := &SaveSwap{PortDir: port, Exts: []string{".esv"}, Owner: filepath.Join(root, "own"), Hold: filepath.Join(root, "hold")}
+	// The "game" sees only its own saves and writes a new one.
+	cmd := exec.Command("sh", "-c", `test ! -e base.esv && echo saved > mine.esv`)
+	cmd.Dir = port
+	syncs := 0
+	var errOut strings.Builder
+	if code := RunBetweenSavesSwapped("eduke32", cmd, func() int { syncs++; return 0 }, swap, &errOut); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if syncs != 2 {
+		t.Fatalf("synced %d times, want before and after", syncs)
+	}
+	if _, err := os.Stat(filepath.Join(root, "own", "mine.esv")); err != nil {
+		t.Fatal("the game's save did not go to the package's folder")
+	}
+	if _, err := os.Stat(filepath.Join(port, "base.esv")); err != nil {
+		t.Fatal("the port's own save was not put back")
 	}
 }

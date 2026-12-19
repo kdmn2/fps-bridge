@@ -224,8 +224,18 @@ func playBuild(cfg *config.Config, mod, portID, mapName string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	// The ports share one save folder across mods: the package gets its own saves while it plays.
+	swap := ctl.BuildSaveSwap(*cfg, st, mod, name, fsutil.Home())
 	fmt.Println("Starting", strings.Join(cmd.Args, " "))
-	return runBetweenSaves(cfg, name, cmd, config.GameBuild)
+	syncSaves := func() int {
+		if cfg.ServerURL == "" || cfg.SavesToken == "" {
+			fmt.Println("Saves sync is not set up; skipped")
+			return 0
+		}
+		return headlessSaves(cfg, "", "", config.GameBuild)
+	}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return ctl.RunBetweenSavesSwapped(name, cmd, syncSaves, swap, os.Stderr)
 }
 
 // play runs couch-doom between two saves syncs. A failed sync (offline, say) never keeps the

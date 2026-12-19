@@ -425,9 +425,22 @@ func TestBuildSaveTargets(t *testing.T) {
 	os.MkdirAll(filepath.Join(home, ".config/eduke32"), 0o755)
 	cfg := &config.Config{}
 	cfg.Settings(config.GameBuild).Ports = []quake.Port{{Name: "EDuke32", Path: "/usr/bin/eduke32"}, {Name: "Raze", Flatpak: "org.zdoom.Raze"}}
-	ts := buildSaveTargets(cfg, home)
-	if len(ts) != 2 || ts[0].scope != "engine/eduke32" || ts[0].root != filepath.Join(home, ".config/eduke32") ||
-		ts[0].exts[0] != ".esv" || ts[1].scope != "engine/raze" || ts[1].exts != nil {
+	cfg.LibraryDir = filepath.Join(home, "lib")
+	st := &state.State{Build: map[string]state.BuildPackage{"pkg_op": {Title: "Op"}}}
+	ts := buildSaveTargets(cfg, st, home)
+	if len(ts) != 4 || ts[0].scope != "engine/eduke32" || ts[0].root != filepath.Join(home, ".config/eduke32") ||
+		ts[0].exts[0] != ".esv" || ts[2].scope != "engine/raze" || ts[2].exts != nil {
 		t.Fatalf("targets = %+v", ts)
+	}
+	// Each package's saves live in its own folder, per port, in the package's scope.
+	if ts[1].scope != "package/pkg_op" || ts[1].root != cfg.SaveDir("pkg_op", "EDuke32") || ts[1].prefix != "eduke32/" ||
+		ts[3].scope != "package/pkg_op" || ts[3].prefix != "raze/" {
+		t.Fatalf("package targets = %+v %+v", ts[1], ts[3])
+	}
+	// During a swap the port folder holds the package's saves: no engine target then.
+	os.WriteFile(filepath.Join(home, ".config/eduke32", ".fps-bridge-saves.json"), []byte(`{}`), 0o644)
+	ts = buildSaveTargets(cfg, st, home)
+	if len(ts) != 3 || ts[0].scope != "package/pkg_op" {
+		t.Fatalf("targets during a swap = %+v", ts)
 	}
 }

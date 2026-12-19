@@ -195,3 +195,32 @@ func (c *Controller) BuildDataDirs() map[string][]string {
 	}
 	return out
 }
+
+// SaveSwap gives one package a port's shared save folder while it plays (build.BeginSaveSwap).
+type SaveSwap struct {
+	PortDir string
+	Exts    []string
+	Owner   string // the package's own save folder (cfg.SaveDir)
+	Hold    string // where the port folder's other saves wait meanwhile
+}
+
+func (s *SaveSwap) Begin() error { return build.BeginSaveSwap(s.PortDir, s.Exts, s.Owner, s.Hold) }
+func (s *SaveSwap) End() error   { return build.EndSaveSwap(s.PortDir) }
+
+// BuildSaveSwap is the save swap for playing Build package mod with port (by name), or nil when
+// the port's save folder is not known (its saves then stay shared).
+func BuildSaveSwap(cfg config.Config, st *state.State, mod, port, home string) *SaveSwap {
+	m, err := FindBuildMod(st, mod)
+	if err != nil {
+		return nil
+	}
+	dir, exts, ok := build.SaveLocation(config.Slug(port), home)
+	if !ok {
+		return nil
+	}
+	return &SaveSwap{PortDir: dir, Exts: exts, Owner: cfg.SaveDir(m.PackageID, port), Hold: cfg.SaveDir(heldSaves, port)}
+}
+
+// heldSaves names the folder (in place of a package id) that keeps a Build port's own saves
+// while a package plays.
+const heldSaves = "build-port-saves"

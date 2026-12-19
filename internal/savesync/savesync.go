@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"fps-bridge/internal/bmm"
+	"fps-bridge/internal/build"
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/quake"
@@ -135,7 +136,7 @@ func targets(cfg *config.Config, st *state.State, game string) []target {
 		}
 	}
 	if game == "" || game == config.GameBuild {
-		for _, t := range buildSaveTargets(cfg, fsutil.Home()) {
+		for _, t := range buildSaveTargets(cfg, st, fsutil.Home()) {
 			add(t)
 		}
 	}
@@ -143,39 +144,34 @@ func targets(cfg *config.Config, st *state.State, game string) []target {
 }
 
 // buildSaveTargets maps the save folders of the configured Build ports (docs/GAMES.md). The
-// ports keep one save folder for every mod, so saves go to the port's engine scope, under
-// "saves/": EDuke32, Rednukem and NBlood/Notblood write saves beside their config, Raze into
-// savegames/<game>/.
-func buildSaveTargets(cfg *config.Config, home string) []target {
-	type loc struct {
-		dirs []string
-		exts []string // nil: the whole folder
+// ports keep one save folder for every mod, so the bridge swaps a package's saves in while it
+// plays (build.BeginSaveSwap) and keeps them in that package's own folder (cfg.SaveDir) the rest
+// of the time, synced to the package's scope under "<port>/" like Doom's. What the port folder
+// holds outside a swap (the base game played on its own) goes to the port's engine scope, under
+// "saves/".
+func buildSaveTargets(cfg *config.Config, st *state.State, home string) []target {
+	var ids []string
+	for id := range st.Build {
+		ids = append(ids, id)
 	}
-	locs := map[string]loc{
-		"eduke32":  {[]string{".config/eduke32", ".eduke32"}, []string{".esv"}},
-		"rednukem": {[]string{".config/rednukem", ".rednukem"}, []string{".esv"}},
-		"nblood":   {[]string{".config/nblood", ".nblood"}, []string{".sav"}},
-		"notblood": {[]string{".config/notblood", ".notblood"}, []string{".sav"}},
-		"raze":     {[]string{".config/raze/savegames", ".var/app/org.zdoom.Raze/.config/raze/savegames"}, nil},
-		"voidsw":   {[]string{".voidsw", ".config/voidsw"}, []string{".sav"}},
-	}
+	sort.Strings(ids)
 	var out []target
 	seen := map[string]bool{}
 	for _, p := range cfg.For(config.GameBuild).Ports {
 		key := config.Slug(p.Name)
-		l, ok := locs[key]
+		root, exts, ok := build.SaveLocation(key, home)
 		if !ok || seen[key] {
 			continue
 		}
 		seen[key] = true
-		root := filepath.Join(home, l.dirs[0])
-		for _, d := range l.dirs {
-			if fsutil.Exists(filepath.Join(home, d)) {
-				root = filepath.Join(home, d)
-				break
-			}
+		// While a package's saves are swapped in (its game is running, or it crashed before the
+		// swap was undone) the port folder holds that package's saves: leave it alone.
+		if !build.SwapActive(root) {
+			out = append(out, target{scope: "engine/" + key, root: root, prefix: "saves/", exts: exts})
 		}
-		out = append(out, target{scope: "engine/" + key, root: root, prefix: "saves/", exts: l.exts})
+		for _, id := range ids {
+			out = append(out, target{scope: "package/" + id, root: cfg.SaveDir(id, p.Name), prefix: key + "/"})
+		}
 	}
 	return out
 }

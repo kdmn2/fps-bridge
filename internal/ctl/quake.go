@@ -131,13 +131,32 @@ func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID, home
 // failed saves sync never keeps the player from playing; the result is then 1, as it is when the
 // game fails.
 func RunBetweenSaves(name string, cmd *exec.Cmd, syncSaves func() int, stderr io.Writer) int {
+	return RunBetweenSavesSwapped(name, cmd, syncSaves, nil, stderr)
+}
+
+// RunBetweenSavesSwapped is RunBetweenSaves that also gives the game its own saves while it runs
+// (swap: begin before the start, end after the exit; nil = none). A swap that cannot begin keeps
+// the game from starting, so saves of different packages never mix.
+func RunBetweenSavesSwapped(name string, cmd *exec.Cmd, syncSaves func() int, swap *SaveSwap, stderr io.Writer) int {
 	before := syncSaves()
+	if swap != nil {
+		if err := swap.Begin(); err != nil {
+			fmt.Fprintf(stderr, "%s: could not give it its own saves, not started: %v\n", name, err)
+			return 1
+		}
+	}
 	runErr := cmd.Run()
 	if runErr != nil {
 		fmt.Fprintf(stderr, "%s: %v\n", name, runErr)
 	}
+	var swapErr error
+	if swap != nil {
+		if swapErr = swap.End(); swapErr != nil {
+			fmt.Fprintf(stderr, "%s: putting its saves back: %v (it is retried at the next start)\n", name, swapErr)
+		}
+	}
 	after := syncSaves()
-	if runErr != nil || before != 0 || after != 0 {
+	if runErr != nil || swapErr != nil || before != 0 || after != 0 {
 		return 1
 	}
 	return 0
