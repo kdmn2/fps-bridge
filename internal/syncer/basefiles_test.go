@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"fps-bridge/internal/bmm"
+	"fps-bridge/internal/build"
 	"fps-bridge/internal/config"
 )
 
@@ -29,6 +30,8 @@ func baseFilesServer(t *testing.T, files map[string][]byte, hits map[string]int)
 					}},
 				map[string]any{"slug": "quake2", "title": "Quake II", "family": "quake2", "baseDir": "baseq2", "identFile": "pak0.pak",
 					"files": []any{map[string]any{"fileId": "gf_q2", "path": "baseq2/pak0.pak", "size": 3, "sha256": sum([]byte("q2!"))}}},
+				map[string]any{"slug": "duke3d", "title": "Duke Nukem 3D", "family": "build", "identFile": "DUKE3D.GRP",
+					"files": []any{map[string]any{"fileId": "gf_d", "path": "DUKE3D.GRP", "size": len(files["gf_d"]), "sha256": sum(files["gf_d"])}}},
 			}})
 		case strings.HasPrefix(r.URL.Path, "/api/v1/files/"):
 			id := strings.TrimPrefix(r.URL.Path, "/api/v1/files/")
@@ -123,5 +126,64 @@ func TestEnsureBaseFilesOldServer(t *testing.T) {
 	root, err := ensureBaseFiles(context.Background(), Deps{Cfg: cfg, Client: bmm.New(srv.URL, "tok")}, config.GameQuake)
 	if err != nil || root != "" {
 		t.Fatalf("root = %q, %v", root, err)
+	}
+}
+
+func TestEnsureBuildBaseFilesUsesDataFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	files := map[string][]byte{"gf_d": []byte("KenSilverman duke")}
+	hits := map[string]int{}
+	srv := baseFilesServer(t, files, hits)
+	lib := filepath.Join(home, "lib")
+	cfg := &config.Config{ServerURL: srv.URL, Token: "tok", LibraryDir: lib}
+	d := Deps{Cfg: cfg, Client: bmm.New(srv.URL, "tok")}
+
+	set, err := ensureBuildBaseFiles(context.Background(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(lib, "base", "build", "duke3d")
+	if set["duke3d"] != want || len(set) != 1 {
+		t.Fatalf("set = %v, want duke3d -> %s", set, want)
+	}
+	if b, err := os.ReadFile(filepath.Join(want, "DUKE3D.GRP")); err != nil || string(b) != string(files["gf_d"]) {
+		t.Fatalf("DUKE3D.GRP = %q, %v", b, err)
+	}
+	// Recorded as Duke's data folder, the sync and Play find it there.
+	cfg.SetDataDirs(config.GameBuild, set)
+	if got := build.FindData(build.GameBySlug("duke3d"), cfg.For(config.GameBuild).DataDirs["duke3d"], home, nil); len(got) == 0 {
+		t.Fatal("the downloaded data is not found through the data folder")
+	}
+	set, err = ensureBuildBaseFiles(context.Background(), d)
+	if err != nil || len(set) != 0 || hits["gf_d"] != 1 {
+		t.Fatalf("second run: set=%v err=%v hits=%d", set, err, hits["gf_d"])
+	}
+}
+
+func TestEnsureBuildBaseFilesAdoptsOldBaseFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	files := map[string][]byte{"gf_d": []byte("KenSilverman duke")}
+	hits := map[string]int{}
+	srv := baseFilesServer(t, files, hits)
+	lib := filepath.Join(home, "lib")
+	old := filepath.Join(lib, "base", "build")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "duke3d.grp"), files["gf_d"], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{ServerURL: srv.URL, Token: "tok", LibraryDir: lib}
+	cfg.Settings(config.GameBuild).BaseDir = old
+	d := Deps{Cfg: cfg, Client: bmm.New(srv.URL, "tok")}
+
+	set, err := ensureBuildBaseFiles(context.Background(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set["duke3d"] != old || hits["gf_d"] != 0 {
+		t.Fatalf("set = %v, hits = %d; want the old folder used as it is", set, hits["gf_d"])
 	}
 }

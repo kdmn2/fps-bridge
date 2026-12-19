@@ -468,3 +468,17 @@ func (c Config) SaveSpaceID() string {
 	}
 	return SharedSaveSpace
 }
+
+// SetDataDirs records Build data folders by base game slug (see GameSettings.DataDirs).
+func (c *Config) SetDataDirs(game string, dirs map[string]string) {
+	if len(dirs) == 0 {
+		return
+	}
+	gs := c.Settings(game)
+	if gs.DataDirs == nil {
+		gs.DataDirs = map[string]string{}
+	}
+	for slug, dir := range dirs {
+		gs.DataDirs[slug] = dir
+	}
+}

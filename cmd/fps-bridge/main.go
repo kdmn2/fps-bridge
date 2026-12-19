@@ -146,17 +146,20 @@ func headless(cfg *config.Config, cfgPath, game string) int {
 			return couchdoom.Locate(fsutil.Home(), filepath.SplitList(os.Getenv("PATH")))
 		},
 	}, selected)
+	if res != nil && (res.BaseDir != "" || len(res.DataDirs) > 0) {
+		if res.BaseDir != "" {
+			cfg.Settings(game).BaseDir = res.BaseDir
+		}
+		cfg.SetDataDirs(game, res.DataDirs)
+		if serr := cfg.Save(cfgPath); serr != nil {
+			fmt.Fprintln(os.Stderr, "could not save the base folder:", serr)
+		} else if res.BaseDir != "" {
+			fmt.Println("Base folder set to", res.BaseDir)
+		}
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
-	}
-	if res.BaseDir != "" {
-		cfg.Settings(game).BaseDir = res.BaseDir
-		if err := cfg.Save(cfgPath); err != nil {
-			fmt.Fprintln(os.Stderr, "could not save the base folder:", err)
-		} else {
-			fmt.Println("Base folder set to", res.BaseDir)
-		}
 	}
 	fmt.Printf("Done: %d synced, %d skipped\n", res.Synced, res.Skipped)
 	return 0

@@ -19,31 +19,22 @@ import (
 // ensureBaseFiles downloads the base game files the server offers for game (the owner marked
 // those games as not sold commercially) when the game is missing on this device. It returns the
 // base folder to use: the configured one, else a detected install, else <library>/base/<game>
-// once files went there; "" when there is none.
+// once files went there; "" when there is none. Build has its own folder per base game: see
+// ensureBuildBaseFiles.
 //
 // It only ever adds files: a base game this device already has is left alone, and a file that is
 // already there (letter case ignored) is never replaced, so it never changes a copy of the game
 // the owner installed.
 func ensureBaseFiles(ctx context.Context, d Deps, game string) (string, error) {
 	root := d.Cfg.For(game).BaseDir
-	if root == "" && game != config.GameBuild {
+	if root == "" {
 		if sp := quake.SpecFor(game); sp != nil {
 			if found := sp.FindBaseDirs(fsutil.Home()); len(found) > 0 {
 				root = found[0]
 			}
 		}
 	}
-	offered, err := d.Client.BaseGames(ctx)
-	if err != nil {
-		d.logf("Could not list the server's base game files (%v); going on without them", err)
-		return root, nil
-	}
-	var mine []bmm.BaseGame
-	for _, g := range offered {
-		if g.Family == game && len(g.Files) > 0 {
-			mine = append(mine, g)
-		}
-	}
+	mine := offeredFor(ctx, d, game)
 	if len(mine) == 0 {
 		return root, nil
 	}
@@ -53,51 +44,115 @@ func ensureBaseFiles(ctx context.Context, d Deps, game string) (string, error) {
 	}
 	got := false
 	for _, g := range mine {
-		if baseGamePresent(d, game, target, g) {
+		if baseGamePresent(game, target, g) {
 			continue
 		}
-		title := g.Title
-		if title == "" {
-			title = g.Slug
+		n, err := downloadBaseFiles(ctx, d, target, g)
+		if err != nil {
+			return root, err
 		}
-		d.logf("%s is not on this device; downloading its files from the server into %s", title, target)
-		for _, f := range g.Files {
-			if ctx.Err() != nil {
-				return root, ctx.Err()
-			}
-			dest, exists, err := resolveCI(target, f.Path)
-			if err != nil {
-				d.logf("Skipping %s: %v", f.Path, err)
-				continue
-			}
-			if exists {
-				d.logf("%s is already there; kept as it is", f.Path)
-				continue
-			}
-			if _, err := fetch.Ensure(ctx, d.Client, fetch.File{FileID: f.FileID, Name: filepath.Base(dest), Size: f.Size, Sha256: f.Sha256}, filepath.Dir(dest), d.Progress); err != nil {
-				return root, fmt.Errorf("downloading %s of %s: %w", f.Path, title, err)
-			}
-			d.logf("Downloaded %s (%s)", f.Path, fmtSize(f.Size))
-			got = true
-		}
+		got = got || n > 0
 	}
-	if root == "" && (got || anyPresent(d, game, target, mine)) {
+	if root == "" && (got || anyPresent(game, target, mine)) {
 		root = target
 	}
 	return root, nil
 }
 
-// baseGamePresent reports whether base game g is installed under root (Build: whether its data
-// is found anywhere the ports look).
-func baseGamePresent(d Deps, game, root string, g bmm.BaseGame) bool {
-	if game == config.GameBuild {
-		bg := build.GameBySlug(g.Slug)
-		if bg != nil && len(build.FindData(bg, d.Cfg.For(game).BaseDir, fsutil.Home(), nil)) > 0 {
-			return true
-		}
-		_, ok, _ := resolveCI(root, g.IdentFile)
-		return ok && g.IdentFile != ""
+// ensureBuildBaseFiles is ensureBaseFiles for Build, where every base game has its own data
+// folder (Settings: DUKE3D.GRP, BLOOD.RFF...), the one the sync and the ports look in. A base game
+// whose data is found anywhere is left alone; otherwise its files go into its configured data
+// folder, else <library>/base/build/<slug>. It returns the data folders to record, by game slug.
+func ensureBuildBaseFiles(ctx context.Context, d Deps) (map[string]string, error) {
+	mine := offeredFor(ctx, d, config.GameBuild)
+	if len(mine) == 0 {
+		return nil, nil
 	}
+	gs := d.Cfg.For(config.GameBuild)
+	home := fsutil.Home()
+	set := map[string]string{}
+	for _, g := range mine {
+		bg := build.GameBySlug(g.Slug)
+		if bg == nil {
+			continue
+		}
+		if len(build.FindData(bg, gs.DataDirs[bg.Slug], home, nil)) > 0 {
+			continue
+		}
+		// fps-bridge 0.12.0 put the files in the Build base folder; use them where they are.
+		if gs.BaseDir != "" && findFile(gs.BaseDir, bg.File) {
+			set[bg.Slug] = gs.BaseDir
+			continue
+		}
+		target := gs.DataDirs[bg.Slug]
+		if target == "" {
+			target = filepath.Join(d.Cfg.LibraryDir, "base", config.GameBuild, fsutil.SafeName(bg.Slug))
+		}
+		if _, err := downloadBaseFiles(ctx, d, target, g); err != nil {
+			return set, err
+		}
+		if findFile(target, bg.File) && target != gs.DataDirs[bg.Slug] {
+			set[bg.Slug] = target
+		}
+	}
+	return set, nil
+}
+
+// offeredFor lists the base games of game the server offers files for (none from older servers).
+func offeredFor(ctx context.Context, d Deps, game string) []bmm.BaseGame {
+	offered, err := d.Client.BaseGames(ctx)
+	if err != nil {
+		d.logf("Could not list the server's base game files (%v); going on without them", err)
+		return nil
+	}
+	var mine []bmm.BaseGame
+	for _, g := range offered {
+		if g.Family == game && len(g.Files) > 0 {
+			mine = append(mine, g)
+		}
+	}
+	return mine
+}
+
+// downloadBaseFiles fetches g's files below target, skipping every file already there (letter
+// case ignored). It returns how many it downloaded.
+func downloadBaseFiles(ctx context.Context, d Deps, target string, g bmm.BaseGame) (int, error) {
+	title := g.Title
+	if title == "" {
+		title = g.Slug
+	}
+	d.logf("%s is not on this device; downloading its files from the server into %s", title, target)
+	n := 0
+	for _, f := range g.Files {
+		if ctx.Err() != nil {
+			return n, ctx.Err()
+		}
+		dest, exists, err := resolveCI(target, f.Path)
+		if err != nil {
+			d.logf("Skipping %s: %v", f.Path, err)
+			continue
+		}
+		if exists {
+			d.logf("%s is already there; kept as it is", f.Path)
+			continue
+		}
+		if _, err := fetch.Ensure(ctx, d.Client, fetch.File{FileID: f.FileID, Name: filepath.Base(dest), Size: f.Size, Sha256: f.Sha256}, filepath.Dir(dest), d.Progress); err != nil {
+			return n, fmt.Errorf("downloading %s of %s: %w", f.Path, title, err)
+		}
+		d.logf("Downloaded %s (%s)", f.Path, fmtSize(f.Size))
+		n++
+	}
+	return n, nil
+}
+
+// findFile reports whether dir holds a file named name, letter case ignored.
+func findFile(dir, name string) bool {
+	_, ok, err := resolveCI(dir, name)
+	return err == nil && ok
+}
+
+// baseGamePresent reports whether base game g is installed under root.
+func baseGamePresent(game, root string, g bmm.BaseGame) bool {
 	sp := quake.SpecFor(game)
 	if sp == nil {
 		return true
@@ -107,9 +162,9 @@ func baseGamePresent(d Deps, game, root string, g bmm.BaseGame) bool {
 	return err == nil
 }
 
-func anyPresent(d Deps, game, root string, gs []bmm.BaseGame) bool {
+func anyPresent(game, root string, gs []bmm.BaseGame) bool {
 	for _, g := range gs {
-		if baseGamePresent(d, game, root, g) {
+		if baseGamePresent(game, root, g) {
 			return true
 		}
 	}

@@ -43,6 +43,9 @@ type Result struct {
 	// BaseDir is a base folder the sync started using for its game (base game files were
 	// downloaded into it, or a detected install was used): the caller saves it in the settings.
 	BaseDir string
+	// DataDirs are Build data folders, by base game slug, the sync started using (base game
+	// files were downloaded into them): the caller saves them in the Build settings.
+	DataDirs map[string]string
 }
 
 type plan struct {

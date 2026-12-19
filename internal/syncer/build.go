@@ -28,11 +28,13 @@ func SyncBuild(ctx context.Context, d Deps, selected []string) (*Result, error) 
 	logf := d.logf
 	res := &Result{}
 	// Base game files the server offers (games not sold commercially) come first.
-	if root, err := ensureBaseFiles(ctx, d, config.GameBuild); err != nil {
-		return nil, err
-	} else if root != d.Cfg.For(config.GameBuild).BaseDir {
-		d.Cfg.Settings(config.GameBuild).BaseDir = root
-		res.BaseDir = root
+	set, err := ensureBuildBaseFiles(ctx, d)
+	if len(set) > 0 {
+		d.Cfg.SetDataDirs(config.GameBuild, set)
+		res.DataDirs = set
+	}
+	if err != nil {
+		return res, err
 	}
 	warn := func(format string, a ...any) {
 		m := fmt.Sprintf(format, a...)
@@ -151,7 +153,7 @@ func installBuild(ctx context.Context, d Deps, home string, pkg *bmm.Package, m 
 		return state.BuildPackage{}, fmt.Errorf("base game %q is not one this fps-bridge knows; update it", slug)
 	}
 	if len(build.FindData(g, d.Cfg.For("build").DataDirs[g.Slug], home, trusted)) == 0 {
-		return state.BuildPackage{}, fmt.Errorf("needs %s, but no %s was found (it is never downloaded; set its folder in Settings)", g.Title, g.File)
+		return state.BuildPackage{}, fmt.Errorf("needs %s, but no %s was found (set its folder in Settings, or store its files on the server's game page if the game is free)", g.Title, g.File)
 	}
 	bp := state.BuildPackage{Title: pkg.Title, ReleaseID: m.RootReleaseID, BaseGame: g.Slug}
 	seen := map[string]bool{}

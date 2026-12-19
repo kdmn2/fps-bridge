@@ -273,7 +273,7 @@ func (l Launch) Args(p quake.Port) []string {
 // Command builds the command that starts port with l.
 func Command(p quake.Port, l Launch) (*exec.Cmd, error) {
 	if l.DataDir == "" {
-		return nil, fmt.Errorf("%s's data (%s) was not found on this device; it is never downloaded", l.Game.Title, l.Game.File)
+		return nil, fmt.Errorf("%s's data (%s) was not found on this device; set its folder in Settings", l.Game.Title, l.Game.File)
 	}
 	if p.Flatpak != "" {
 		args := []string{"run", "--filesystem=" + l.DataDir}

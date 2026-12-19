@@ -357,6 +357,12 @@ func (c *Controller) StartLibrary(selected []string, cols []LibraryCollection, o
 						c.mutate(func(j *Job) { j.Log = append(j.Log, title+" base folder set to "+dir) })
 					}
 				}
+				if len(res.DataDirs) > 0 {
+					g, dirs := pl.game, res.DataDirs
+					if uerr := c.Update(func(n *config.Config) { n.SetDataDirs(g, dirs) }); uerr != nil {
+						c.mutate(func(j *Job) { j.Log = append(j.Log, "Could not save the data folders: "+uerr.Error()) })
+					}
+				}
 			}
 			if err != nil {
 				errs = append(errs, title+": "+err.Error())
