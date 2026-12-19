@@ -47,7 +47,7 @@ func ensureBaseFiles(ctx context.Context, d Deps, game string) (string, error) {
 		if baseGamePresent(game, target, g) {
 			continue
 		}
-		n, err := downloadBaseFiles(ctx, d, target, g)
+		n, err := downloadBaseFiles(ctx, d, target, g, true)
 		if err != nil {
 			return root, err
 		}
@@ -88,7 +88,7 @@ func ensureBuildBaseFiles(ctx context.Context, d Deps) (map[string]string, error
 		if target == "" {
 			target = filepath.Join(d.Cfg.LibraryDir, "base", config.GameBuild, fsutil.SafeName(bg.Slug))
 		}
-		if _, err := downloadBaseFiles(ctx, d, target, g); err != nil {
+		if _, err := downloadBaseFiles(ctx, d, target, g, false); err != nil {
 			return set, err
 		}
 		if findFile(target, bg.File) && target != gs.DataDirs[bg.Slug] {
@@ -115,8 +115,9 @@ func offeredFor(ctx context.Context, d Deps, game string) []bmm.BaseGame {
 }
 
 // downloadBaseFiles fetches g's files below target, skipping every file already there (letter
-// case ignored). It returns how many it downloaded.
-func downloadBaseFiles(ctx context.Context, d Deps, target string, g bmm.BaseGame) (int, error) {
+// case ignored). With lower, folders and files it creates get lowercase names, as the Quake
+// family's ports open id1/pak0.pak exactly that way on Linux. It returns how many it downloaded.
+func downloadBaseFiles(ctx context.Context, d Deps, target string, g bmm.BaseGame, lower bool) (int, error) {
 	title := g.Title
 	if title == "" {
 		title = g.Slug
@@ -127,7 +128,11 @@ func downloadBaseFiles(ctx context.Context, d Deps, target string, g bmm.BaseGam
 		if ctx.Err() != nil {
 			return n, ctx.Err()
 		}
-		dest, exists, err := resolveCI(target, f.Path)
+		rel := f.Path
+		if lower {
+			rel = strings.ToLower(rel)
+		}
+		dest, exists, err := resolveCI(target, rel)
 		if err != nil {
 			d.logf("Skipping %s: %v", f.Path, err)
 			continue

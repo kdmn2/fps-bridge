@@ -13,6 +13,7 @@ import (
 	"fps-bridge/internal/bmm"
 	"fps-bridge/internal/build"
 	"fps-bridge/internal/config"
+	"fps-bridge/internal/quake"
 )
 
 func baseFilesServer(t *testing.T, files map[string][]byte, hits map[string]int) *httptest.Server {
@@ -29,7 +30,7 @@ func baseFilesServer(t *testing.T, files map[string][]byte, hits map[string]int)
 						map[string]any{"fileId": "gf_x", "path": "../escape.pak", "size": 1, "sha256": sum([]byte("x"))},
 					}},
 				map[string]any{"slug": "quake2", "title": "Quake II", "family": "quake2", "baseDir": "baseq2", "identFile": "pak0.pak",
-					"files": []any{map[string]any{"fileId": "gf_q2", "path": "baseq2/pak0.pak", "size": 3, "sha256": sum([]byte("q2!"))}}},
+					"files": []any{map[string]any{"fileId": "gf_q2", "path": "BASEQ2/PAK0.PAK", "size": 3, "sha256": sum([]byte("q2!"))}}},
 				map[string]any{"slug": "duke3d", "title": "Duke Nukem 3D", "family": "build", "identFile": "DUKE3D.GRP",
 					"files": []any{map[string]any{"fileId": "gf_d", "path": "DUKE3D.GRP", "size": len(files["gf_d"]), "sha256": sum(files["gf_d"])}}},
 			}})
@@ -185,5 +186,30 @@ func TestEnsureBuildBaseFilesAdoptsOldBaseFolder(t *testing.T) {
 	}
 	if set["duke3d"] != old || hits["gf_d"] != 0 {
 		t.Fatalf("set = %v, hits = %d; want the old folder used as it is", set, hits["gf_d"])
+	}
+}
+
+// What the sync checks right after the download: the folder must pass as the game's base folder,
+// also when the owner uploaded the files in capitals.
+func TestEnsureBaseFilesMakesUsableBaseFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	files := map[string][]byte{"gf_0": []byte("PACK zero"), "gf_1": []byte("PACK one"), "gf_q2": []byte("q2!")}
+	srv := baseFilesServer(t, files, map[string]int{})
+	cfg := &config.Config{ServerURL: srv.URL, Token: "tok", LibraryDir: filepath.Join(home, "lib")}
+	d := Deps{Cfg: cfg, Client: bmm.New(srv.URL, "tok")}
+	for _, game := range []string{config.GameQuake, config.GameQuake2} {
+		root, err := ensureBaseFiles(context.Background(), d, game)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !quake.SpecFor(game).IsBaseDir(root) {
+			t.Fatalf("%s: %s is not accepted as the base folder", game, root)
+		}
+		if game == config.GameQuake2 {
+			if _, err := os.Stat(filepath.Join(root, "baseq2", "pak0.pak")); err != nil {
+				t.Fatalf("not stored in lowercase: %v", err)
+			}
+		}
 	}
 }
