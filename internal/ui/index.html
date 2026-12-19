@@ -33,7 +33,7 @@
   label.row, .prow { display:flex; gap:12px; align-items:center; padding:10px 12px; border-radius:8px; background:var(--row); margin-bottom:6px; min-height:52px; }
   label.row { cursor:pointer; } label.row input { width:22px; height:22px; flex:none; accent-color:var(--acc); }
   .grow { flex:1; min-width:0; } .badges { display:flex; gap:4px; }
-  .mut { color:var(--mut); font-size:.9rem; } .err { color:var(--err); font-weight:600; } .ok { color:var(--ok); font-weight:600; }
+  .mut { color:var(--mut); font-size:.9rem; } .err { color:var(--err); font-weight:600; } .warn { color:#f0b43c; font-size:.9rem; } .ok { color:var(--ok); font-weight:600; }
   .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px; }
   .bar { height:12px; border-radius:6px; background:var(--row); overflow:hidden; margin-top:10px; } .bar > div { height:100%; width:0; background:var(--acc); transition:width .3s; }
   pre { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px; max-height:220px; overflow:auto; white-space:pre-wrap; font-size:.85rem; }
@@ -125,8 +125,10 @@ function renderCols() {
   $('cols').innerHTML = cols.map(c => {
     const n = filter ? c.games[filter] || 0 : c.count;
     const games = Object.keys(BADGE).filter(g => c.games[g] > 0);
+    const miss = (c.missing || []).filter(m => !filter || m.game === filter).map(m => m.title + (m.count > 1 ? ` (${m.count} packages)` : ''));
+    const note = miss.length ? `<br><span class="warn">Missing base game: ${esc(miss.join(', '))}. Those packages are skipped until it is found.</span>` : '';
     return `<label class="row"><input type="checkbox" data-id="${esc(c.id)}" ${selected.has(c.id) ? 'checked' : ''}>
-      <span class="grow"><strong>${esc(c.name)}</strong><br><span class="mut">${n} package${n == 1 ? '' : 's'}${c.description ? ' · ' + esc(c.description) : ''}</span></span>
+      <span class="grow"><strong>${esc(c.name)}</strong><br><span class="mut">${n} package${n == 1 ? '' : 's'}${c.description ? ' · ' + esc(c.description) : ''}</span>${note}</span>
       <span class="badges">${games.map(badge).join('')}</span></label>`;
   }).join('');
   document.querySelectorAll('#cols input').forEach(i => i.onchange = () => { i.checked ? selected.add(i.dataset.id) : selected.delete(i.dataset.id); });

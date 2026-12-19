@@ -163,16 +163,26 @@ func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadGateway, err)
 		return
 	}
+	type missing struct {
+		Game  string `json:"game"`
+		Title string `json:"title"`
+		Count int    `json:"count"`
+	}
 	type item struct {
 		ID          string         `json:"id"`
 		Name        string         `json:"name"`
 		Description string         `json:"description"`
 		Count       int            `json:"count"`
 		Games       map[string]int `json:"games"`
+		Missing     []missing      `json:"missing,omitempty"` // base games this device lacks
 	}
 	out := make([]item, 0, len(lib))
 	for _, c := range lib {
-		out = append(out, item{c.CollectionID, c.Name, c.Description, len(c.PackageIDs), c.Games})
+		it := item{c.CollectionID, c.Name, c.Description, len(c.PackageIDs), c.Games, nil}
+		for _, m := range c.Missing {
+			it.Missing = append(it.Missing, missing{m.Game, m.Title, m.Count})
+		}
+		out = append(out, it)
 	}
 	writeJSON(w, 200, out)
 }

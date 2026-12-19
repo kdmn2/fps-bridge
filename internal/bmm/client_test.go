@@ -82,7 +82,7 @@ func TestDecodesFamilyFields(t *testing.T) {
 				t.Errorf("family filter not sent: %s", r.URL.RawQuery)
 			}
 			// The filter is re-applied locally, so an old server ignoring it is harmless.
-			w.Write([]byte(`{"items":[{"packageId":"q","family":"quake","latestReleaseId":"r1"},
+			w.Write([]byte(`{"items":[{"packageId":"q","family":"quake","latestReleaseId":"r1","baseGame":"hipnotic"},
 				{"packageId":"d","latestReleaseId":"r2"},{"packageId":"n","family":"quake","latestReleaseId":null}],"nextCursor":null}`))
 		default:
 			w.WriteHeader(404)
@@ -111,5 +111,12 @@ func TestDecodesFamilyFields(t *testing.T) {
 	}
 	if len(ids) != 1 || ids["q"] != FamilyQuake {
 		t.Fatalf("ids = %v", ids)
+	}
+	pkgs, err := c.ReleasedPackages(context.Background(), FamilyQuake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkgs["q"] != (ReleasedPackage{Family: FamilyQuake, BaseGame: "hipnotic"}) {
+		t.Fatalf("packages = %v", pkgs)
 	}
 }

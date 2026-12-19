@@ -69,6 +69,7 @@ type ui struct {
 	pads           chan gamepad.Action
 	clicks         map[string]*widget.Clickable // rows made each frame, by key
 	roundTick      bool                         // tick draws a radio dot (inside choiceRow)
+	rowWarn        string                       // checkRow adds this as an amber line (collections' missing base games)
 	gameSets       map[string]*gameSet          // per-game settings being edited
 	gameSetsLoaded bool
 	section        string // settings section shown
@@ -661,6 +662,7 @@ func (u *ui) label(text string, c color.NRGBA, size float32) layout.Widget {
 var (
 	muted  = color.NRGBA{R: 0x9a, G: 0x9a, B: 0xa4, A: 0xff}
 	red    = color.NRGBA{R: 0xff, G: 0x6b, B: 0x5e, A: 0xff}
+	amber  = color.NRGBA{R: 0xf0, G: 0xb4, B: 0x3c, A: 0xff}
 	green  = color.NRGBA{R: 0x8f, G: 0xd1, B: 0x8a, A: 0xff}
 	orange = color.NRGBA{R: 0xf0, G: 0xb3, B: 0x6a, A: 0xff}
 )

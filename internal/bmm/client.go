@@ -120,7 +120,10 @@ type Package struct {
 	Games           []string `json:"games"`
 	Ports           []string `json:"ports"`
 	LatestReleaseID *string  `json:"latestReleaseId"`
-	Releases        []struct {
+	// BaseGame is the base game the latest release needs (its manifest's iwad.gameId: quake,
+	// q2xatrix, duke3d, doom2, ...); empty from older servers or when it names none.
+	BaseGame string `json:"baseGame,omitempty"`
+	Releases []struct {
 		ReleaseID string `json:"releaseId"`
 		Version   string `json:"version"`
 	} `json:"releases"` // published releases, newest first
@@ -304,8 +307,27 @@ func (c *Client) Collections(ctx context.Context) ([]Collection, error) {
 // family limits the list to that family; the filter is also applied here, since older servers
 // ignore the query parameter.
 func (c *Client) ReleasedPackageIDs(ctx context.Context, family string) (map[string]string, error) {
+	pkgs, err := c.ReleasedPackages(ctx, family)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(pkgs))
+	for id, p := range pkgs {
+		out[id] = p.Family
+	}
+	return out, nil
+}
+
+// ReleasedPackage is what the package list tells about one downloadable package.
+type ReleasedPackage struct {
+	Family   string // see GameFamily
+	BaseGame string // "" from older servers
+}
+
+// ReleasedPackages is ReleasedPackageIDs with each package's base game.
+func (c *Client) ReleasedPackages(ctx context.Context, family string) (map[string]ReleasedPackage, error) {
 	for attempt := 0; attempt < 3; attempt++ {
-		out := map[string]string{}
+		out := map[string]ReleasedPackage{}
 		cursor := ""
 		stale := false
 		for {
@@ -333,7 +355,7 @@ func (c *Client) ReleasedPackageIDs(ctx context.Context, family string) (map[str
 					continue
 				}
 				if p.LatestReleaseID != nil && *p.LatestReleaseID != "" {
-					out[p.PackageID] = f
+					out[p.PackageID] = ReleasedPackage{Family: f, BaseGame: p.BaseGame}
 				}
 			}
 			if page.NextCursor == nil || *page.NextCursor == "" {

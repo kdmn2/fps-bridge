@@ -24,6 +24,9 @@ import (
 type LibraryCollection struct {
 	bmm.Collection
 	Games map[string]int // game -> packages
+	// Missing lists base games some of the packages need that this device lacks (servers that
+	// send baseGame only).
+	Missing []MissingBase
 }
 
 // GameList returns the collection's games in display order.
@@ -48,11 +51,17 @@ func (c *Controller) Library(ctx context.Context) ([]LibraryCollection, error) {
 	if err != nil {
 		return nil, err
 	}
-	released, err := cl.ReleasedPackageIDs(ctx, "")
+	pkgs, err := cl.ReleasedPackages(ctx, "")
 	if err != nil {
 		return nil, err
 	}
-	return libraryCollections(cols, released, cfg.ShownGames()), nil
+	released := make(map[string]string, len(pkgs))
+	for id, p := range pkgs {
+		released[id] = p.Family
+	}
+	out := libraryCollections(cols, released, cfg.ShownGames())
+	markMissing(out, pkgs, newBaseFinder(cfg, fsutil.Home()).found)
+	return out, nil
 }
 
 // libraryCollections keeps each collection's released packages of the shown games. Collections

@@ -239,12 +239,18 @@ func (u *ui) checkRow(gtx layout.Context, zone, idx int, b *widget.Clickable, on
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.tick(gtx, on) }),
 						layout.Rigid(layout.Spacer{Width: u.dp(12)}.Layout),
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							if sub == "" {
+							warn := u.rowWarn
+							if sub == "" && warn == "" {
 								return u.label(txt, u.theme.fg, 18)(gtx)
 							}
-							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-								layout.Rigid(u.label(txt, u.theme.fg, 18)),
-								layout.Rigid(u.label(sub, muted, 14)))
+							lines := []layout.FlexChild{layout.Rigid(u.label(txt, u.theme.fg, 18))}
+							if sub != "" {
+								lines = append(lines, layout.Rigid(u.label(sub, muted, 14)))
+							}
+							if warn != "" {
+								lines = append(lines, layout.Rigid(u.label(warn, amber, 14)))
+							}
+							return layout.Flex{Axis: layout.Vertical}.Layout(gtx, lines...)
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							if trail == nil {
@@ -473,6 +479,8 @@ func (u *ui) collectionsPanel(gtx layout.Context, busy bool) layout.Dimensions {
 					}
 					games := col.GameList()
 					return layout.Inset{Bottom: u.dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						u.rowWarn = col.MissingNote(u.filter)
+						defer func() { u.rowWarn = "" }()
 						return u.checkRow(gtx, zCols, i, b, u.checked[col.CollectionID], col.Name, sub, func(gtx layout.Context) layout.Dimensions {
 							fc := make([]layout.FlexChild, 0, len(games))
 							for _, g := range games {
