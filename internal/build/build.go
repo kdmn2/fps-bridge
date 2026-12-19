@@ -203,6 +203,61 @@ func Inspect(zipPath string) (Contents, error) {
 	return c, nil
 }
 
+// MainMap picks the map to start when a package holds several: maps in bonus, extra or backup
+// folders are set aside, and of the rest the only one, else the only one named after the package
+// (names: its title, its ZIP's name). "" when it stays unclear (a map pack), so the game's menu
+// starts and the player picks.
+func MainMap(maps []string, names ...string) string {
+	if len(maps) == 1 {
+		return maps[0]
+	}
+	var main []string
+	for _, m := range maps {
+		if !inSideFolder(m) {
+			main = append(main, m)
+		}
+	}
+	if len(main) == 1 {
+		return main[0]
+	}
+	var named []string
+	for _, m := range main {
+		base := plainName(strings.TrimSuffix(path.Base(m), path.Ext(m)))
+		for _, n := range names {
+			if n = plainName(strings.TrimSuffix(n, path.Ext(n))); n != "" && n == base {
+				named = append(named, m)
+				break
+			}
+		}
+	}
+	if len(named) == 1 {
+		return named[0]
+	}
+	return ""
+}
+
+func inSideFolder(m string) bool {
+	segs := strings.Split(m, "/")
+	for _, s := range segs[:len(segs)-1] {
+		switch strings.ToLower(s) {
+		case "bonus", "extra", "extras", "backup", "backups", "old", "unused", "test", "beta":
+			return true
+		}
+	}
+	return false
+}
+
+// plainName keeps only letters and digits, lowercased: "Boom!Op" and "boom op" compare equal.
+func plainName(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // pickMain returns the one file, or the first of preferred found, or "" when it is unclear.
 func pickMain(files, preferred []string) string {
 	if len(files) == 1 {

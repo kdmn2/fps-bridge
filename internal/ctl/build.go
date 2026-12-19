@@ -116,14 +116,23 @@ func BuildPlayCommand(cfg config.Config, st *state.State, mod, portID, mapName, 
 		return nil, "", err
 	}
 	l := build.Launch{Game: g, DataDir: dirs[0], Groups: m.Groups, Con: m.Con, Def: m.Def, Extra: gs.Args, Map: mapName}
-	if l.Map == "" && len(m.Maps) == 1 {
-		l.Map = m.Maps[0]
+	if l.Map == "" {
+		l.Map = build.MainMap(m.Maps, buildNames(m)...)
 	}
 	cmd, err := build.Command(*p, l)
 	if err != nil {
 		return nil, "", err
 	}
 	return cmd, p.Name, nil
+}
+
+// buildNames are the names a package's main map may carry: its title and its own ZIP's name.
+func buildNames(m BuildMod) []string {
+	names := []string{m.Title}
+	if n := len(m.Groups); n > 0 {
+		names = append(names, filepath.Base(m.Groups[n-1]))
+	}
+	return names
 }
 
 // CheckBuildPlay reports why a Build package could not start, without starting anything.

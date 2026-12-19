@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -453,7 +454,11 @@ func (c *Controller) PlayItems() []PlayItem {
 					}
 				}
 				if n := len(m.Maps); n > 1 {
-					it.Sub += fmt.Sprintf(" · %d maps", n)
+					if mm := build.MainMap(m.Maps, buildNames(m)...); mm != "" {
+						it.Sub += " · " + path.Base(mm)
+					} else {
+						it.Sub += fmt.Sprintf(" · %d maps", n)
+					}
 				}
 				items = append(items, it)
 			}
