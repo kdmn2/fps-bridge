@@ -1,0 +1,158 @@
+package syncer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"fps-bridge/internal/bmm"
+	"fps-bridge/internal/build"
+	"fps-bridge/internal/config"
+	"fps-bridge/internal/fetch"
+	"fps-bridge/internal/fsutil"
+	"fps-bridge/internal/quake"
+)
+
+// ensureBaseFiles downloads the base game files the server offers for game (the owner marked
+// those games as not sold commercially) when the game is missing on this device. It returns the
+// base folder to use: the configured one, else a detected install, else <library>/base/<game>
+// once files went there; "" when there is none.
+//
+// It only ever adds files: a base game this device already has is left alone, and a file that is
+// already there (letter case ignored) is never replaced, so it never changes a copy of the game
+// the owner installed.
+func ensureBaseFiles(ctx context.Context, d Deps, game string) (string, error) {
+	root := d.Cfg.For(game).BaseDir
+	if root == "" && game != config.GameBuild {
+		if sp := quake.SpecFor(game); sp != nil {
+			if found := sp.FindBaseDirs(fsutil.Home()); len(found) > 0 {
+				root = found[0]
+			}
+		}
+	}
+	offered, err := d.Client.BaseGames(ctx)
+	if err != nil {
+		d.logf("Could not list the server's base game files (%v); going on without them", err)
+		return root, nil
+	}
+	var mine []bmm.BaseGame
+	for _, g := range offered {
+		if g.Family == game && len(g.Files) > 0 {
+			mine = append(mine, g)
+		}
+	}
+	if len(mine) == 0 {
+		return root, nil
+	}
+	target := root
+	if target == "" {
+		target = filepath.Join(d.Cfg.LibraryDir, "base", game)
+	}
+	got := false
+	for _, g := range mine {
+		if baseGamePresent(d, game, target, g) {
+			continue
+		}
+		title := g.Title
+		if title == "" {
+			title = g.Slug
+		}
+		d.logf("%s is not on this device; downloading its files from the server into %s", title, target)
+		for _, f := range g.Files {
+			if ctx.Err() != nil {
+				return root, ctx.Err()
+			}
+			dest, exists, err := resolveCI(target, f.Path)
+			if err != nil {
+				d.logf("Skipping %s: %v", f.Path, err)
+				continue
+			}
+			if exists {
+				d.logf("%s is already there; kept as it is", f.Path)
+				continue
+			}
+			if _, err := fetch.Ensure(ctx, d.Client, fetch.File{FileID: f.FileID, Name: filepath.Base(dest), Size: f.Size, Sha256: f.Sha256}, filepath.Dir(dest), d.Progress); err != nil {
+				return root, fmt.Errorf("downloading %s of %s: %w", f.Path, title, err)
+			}
+			d.logf("Downloaded %s (%s)", f.Path, fmtSize(f.Size))
+			got = true
+		}
+	}
+	if root == "" && (got || anyPresent(d, game, target, mine)) {
+		root = target
+	}
+	return root, nil
+}
+
+// baseGamePresent reports whether base game g is installed under root (Build: whether its data
+// is found anywhere the ports look).
+func baseGamePresent(d Deps, game, root string, g bmm.BaseGame) bool {
+	if game == config.GameBuild {
+		bg := build.GameBySlug(g.Slug)
+		if bg != nil && len(build.FindData(bg, d.Cfg.For(game).BaseDir, fsutil.Home(), nil)) > 0 {
+			return true
+		}
+		_, ok, _ := resolveCI(root, g.IdentFile)
+		return ok && g.IdentFile != ""
+	}
+	sp := quake.SpecFor(game)
+	if sp == nil {
+		return true
+	}
+	x := &quake.BaseGames{BaseDir: root, Spec: sp}
+	_, err := x.FindIn(g.Slug, g.Title, g.BaseDir, g.IdentFile, nil)
+	return err == nil
+}
+
+func anyPresent(d Deps, game, root string, gs []bmm.BaseGame) bool {
+	for _, g := range gs {
+		if baseGamePresent(d, game, root, g) {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveCI maps a server path ("id1/pak0.pak") below root onto the disk, matching each existing
+// folder or file whatever its letter case, and reports whether the file is already there. Paths
+// that climb out of root are refused.
+func resolveCI(root, rel string) (string, bool, error) {
+	if rel == "" || strings.HasPrefix(rel, "/") || strings.Contains(rel, "\\") {
+		return "", false, errors.New("not a plain relative path")
+	}
+	cur := root
+	segs := strings.Split(rel, "/")
+	for i, seg := range segs {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", false, errors.New("not a plain relative path")
+		}
+		name := seg
+		if ents, err := os.ReadDir(cur); err == nil {
+			for _, e := range ents {
+				if strings.EqualFold(e.Name(), seg) {
+					name = e.Name()
+					break
+				}
+			}
+		}
+		cur = filepath.Join(cur, name)
+		if i == len(segs)-1 {
+			_, err := os.Lstat(cur)
+			return cur, err == nil, nil
+		}
+	}
+	return cur, false, nil
+}
+
+func fmtSize(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	}
+	return fmt.Sprintf("%d KB", (n+1023)/1024)
+}

@@ -40,7 +40,16 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 	if spec == nil {
 		return nil, fmt.Errorf("%s is not a game installed into a mod folder", game)
 	}
-	basedir := d.Cfg.For(game).BaseDir
+	// Base game files the server offers come first, so a device without the game can use them.
+	basedir, err := ensureBaseFiles(ctx, d, game)
+	if err != nil {
+		return nil, err
+	}
+	newBaseDir := ""
+	if basedir != d.Cfg.For(game).BaseDir {
+		newBaseDir = basedir
+		d.Cfg.Settings(game).BaseDir = basedir
+	}
 	if basedir == "" {
 		return nil, fmt.Errorf("the %s base folder is not set (Settings, in %s mode)", spec.Title, spec.Title)
 	}
@@ -62,7 +71,7 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 		}
 		return m
 	}
-	res := &Result{}
+	res := &Result{BaseDir: newBaseDir}
 	warn := func(format string, a ...any) {
 		msg := fmt.Sprintf(format, a...)
 		res.Warnings = append(res.Warnings, msg)

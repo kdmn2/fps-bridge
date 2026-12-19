@@ -40,6 +40,9 @@ type Result struct {
 	Synced   int
 	Skipped  int
 	Warnings []string
+	// BaseDir is a base folder the sync started using for its game (base game files were
+	// downloaded into it, or a detected install was used): the caller saves it in the settings.
+	BaseDir string
 }
 
 type plan struct {

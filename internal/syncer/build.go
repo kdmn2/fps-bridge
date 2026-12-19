@@ -9,6 +9,7 @@ import (
 
 	"fps-bridge/internal/bmm"
 	"fps-bridge/internal/build"
+	"fps-bridge/internal/config"
 	"fps-bridge/internal/fetch"
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/state"
@@ -26,6 +27,13 @@ func SyncBuild(ctx context.Context, d Deps, selected []string) (*Result, error) 
 	}
 	logf := d.logf
 	res := &Result{}
+	// Base game files the server offers (games not sold commercially) come first.
+	if root, err := ensureBaseFiles(ctx, d, config.GameBuild); err != nil {
+		return nil, err
+	} else if root != d.Cfg.For(config.GameBuild).BaseDir {
+		d.Cfg.Settings(config.GameBuild).BaseDir = root
+		res.BaseDir = root
+	}
 	warn := func(format string, a ...any) {
 		m := fmt.Sprintf(format, a...)
 		res.Warnings = append(res.Warnings, m)

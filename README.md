@@ -47,6 +47,11 @@ The window (and `fps-bridge web`) shows one library across Doom, Quake, Quake II
 games. The row of chips at the top filters it to one game and lends that game its colour; **All** shows
 everything. Every collection and Play entry carries a game badge (D, Q, Q2, HL, B).
 
+- **Base game files**: when the server stores a game's own files (the owner unticked "sold
+  commercially" on its game page and uploaded them, such as `id1/pak0.pak`), a sync of that game
+  downloads them onto a device that does not have the game: into the game's base folder, or, when
+  none is set or found, into `<library>/base/<game>`, which then becomes the base folder. It only
+  adds missing files: a game the device already has is left alone and no file is ever replaced.
 - **Collections**: tick the ones to keep on this device. A collection may hold packages of several games;
   each game gets the collections that hold its packages. ▸ (or Right on the controller; Left closes it)
   lists a collection's packages: tick single ones instead of the whole collection. A ticked

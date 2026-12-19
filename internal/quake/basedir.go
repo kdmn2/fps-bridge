@@ -179,7 +179,7 @@ func (x *BaseGames) FindIn(id, title, folder, ident string, trusted []string) (B
 				return BaseGame{ID: id, Folder: f}, nil
 			}
 		}
-		return BaseGame{}, fmt.Errorf("needs %s, but no %s in %s matches it (it is never downloaded; copy the game there)", name, ident, x.BaseDir)
+		return BaseGame{}, fmt.Errorf("needs %s, but no %s in %s matches it (copy the game there, or mark it as not sold commercially on the server's game page and store its files there)", name, ident, x.BaseDir)
 	}
 	dir := findCI(x.BaseDir, folder)
 	if dir == "" || findCI(dir, ident) == "" {

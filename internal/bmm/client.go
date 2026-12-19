@@ -463,3 +463,38 @@ func (c *cancelCloser) Close() error {
 	c.cancel()
 	return err
 }
+
+// BaseGame is a base game the server offers files of (the owner marked it as not sold
+// commercially): GET /api/v1/basegames.
+type BaseGame struct {
+	Slug      string         `json:"slug"`
+	Title     string         `json:"title"`
+	Family    string         `json:"family"`
+	BaseDir   string         `json:"baseDir"`
+	IdentFile string         `json:"identFile"`
+	Files     []BaseGameFile `json:"files"`
+}
+
+// BaseGameFile is one downloadable file of a base game; Path is relative to the game's install
+// folder ("id1/pak0.pak").
+type BaseGameFile struct {
+	FileID string `json:"fileId"`
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	Sha256 string `json:"sha256"`
+}
+
+// BaseGames lists the base games whose files the server offers. Servers before 2026-12-19 have no
+// such route: nil, no error.
+func (c *Client) BaseGames(ctx context.Context) ([]BaseGame, error) {
+	var page struct {
+		Items []BaseGame `json:"items"`
+	}
+	if err := c.get(ctx, "/basegames", nil, &page); err != nil {
+		if ae, ok := err.(*APIError); ok && ae.Status == 404 {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return page.Items, nil
+}

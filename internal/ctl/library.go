@@ -349,6 +349,14 @@ func (c *Controller) StartLibrary(selected []string, cols []LibraryCollection, o
 			res, err := syncer.ForGame(pl.game)(ctx, deps, pl.selected)
 			if res != nil {
 				synced, skipped = synced+res.Synced, skipped+res.Skipped
+				if res.BaseDir != "" {
+					g, dir := pl.game, res.BaseDir
+					if uerr := c.Update(func(n *config.Config) { n.Settings(g).BaseDir = dir }); uerr != nil {
+						c.mutate(func(j *Job) { j.Log = append(j.Log, "Could not save the base folder: "+uerr.Error()) })
+					} else {
+						c.mutate(func(j *Job) { j.Log = append(j.Log, title+" base folder set to "+dir) })
+					}
+				}
 			}
 			if err != nil {
 				errs = append(errs, title+": "+err.Error())

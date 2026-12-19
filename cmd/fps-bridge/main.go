@@ -72,7 +72,7 @@ func main() {
 		log.Fatalf("config: %v", err)
 	}
 	if flag.Arg(0) == "sync" && flag.NArg() == 1 {
-		os.Exit(headless(cfg, *game))
+		os.Exit(headless(cfg, *cfgPath, *game))
 	}
 	if flag.Arg(0) == "saves" {
 		os.Exit(headlessSaves(cfg, flag.Arg(1), flag.Arg(2), savesGame))
@@ -126,7 +126,7 @@ func main() {
 	}
 }
 
-func headless(cfg *config.Config, game string) int {
+func headless(cfg *config.Config, cfgPath, game string) int {
 	st, err := state.Load(config.DataDir())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "state:", err)
@@ -149,6 +149,14 @@ func headless(cfg *config.Config, game string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
+	}
+	if res.BaseDir != "" {
+		cfg.Settings(game).BaseDir = res.BaseDir
+		if err := cfg.Save(cfgPath); err != nil {
+			fmt.Fprintln(os.Stderr, "could not save the base folder:", err)
+		} else {
+			fmt.Println("Base folder set to", res.BaseDir)
+		}
 	}
 	fmt.Printf("Done: %d synced, %d skipped\n", res.Synced, res.Skipped)
 	return 0
