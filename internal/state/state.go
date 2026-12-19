@@ -133,7 +133,9 @@ type BuildPackage struct {
 	BaseGame  string   `json:"base_game"` // duke3d, blood, sw, ...
 	Groups    []string `json:"groups"`    // ZIP paths in load order
 	Maps      []string `json:"maps,omitempty"`
-	Con       string   `json:"con,omitempty"`
-	Def       string   `json:"def,omitempty"`
-	Dirs      []string `json:"dirs"` // library folders holding Groups
+	// StartMap is the map the server says to start (manifest layout.startMap), "" = none given.
+	StartMap string   `json:"start_map,omitempty"`
+	Con      string   `json:"con,omitempty"`
+	Def      string   `json:"def,omitempty"`
+	Dirs     []string `json:"dirs"` // library folders holding Groups
 }

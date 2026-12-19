@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"fps-bridge/internal/bmm"
 	"fps-bridge/internal/build"
@@ -175,6 +176,13 @@ func installBuild(ctx context.Context, d Deps, home string, pkg *bmm.Package, m 
 		return state.BuildPackage{}, err
 	}
 	bp.Maps, bp.Con, bp.Def = c.Maps, c.Con, c.Def
+	if m.Layout != nil && m.Layout.StartMap != "" {
+		for _, mp := range c.Maps {
+			if strings.EqualFold(mp, m.Layout.StartMap) {
+				bp.StartMap = mp // the server's choice, as the ZIP spells it
+			}
+		}
+	}
 	return bp, nil
 }
 

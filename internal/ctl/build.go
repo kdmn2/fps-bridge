@@ -117,13 +117,23 @@ func BuildPlayCommand(cfg config.Config, st *state.State, mod, portID, mapName, 
 	}
 	l := build.Launch{Game: g, DataDir: dirs[0], Groups: m.Groups, Con: m.Con, Def: m.Def, Extra: gs.Args, Map: mapName}
 	if l.Map == "" {
-		l.Map = build.MainMap(m.Maps, buildNames(m)...)
+		l.Map = startMap(m)
 	}
 	cmd, err := build.Command(*p, l)
 	if err != nil {
 		return nil, "", err
 	}
 	return cmd, p.Name, nil
+}
+
+// startMap is the map Play starts when none is asked for: the server's (manifest
+// layout.startMap), else the package's main map when that is clear (build.MainMap), else "" for
+// the game's menu.
+func startMap(m BuildMod) string {
+	if m.StartMap != "" {
+		return m.StartMap
+	}
+	return build.MainMap(m.Maps, buildNames(m)...)
 }
 
 // buildNames are the names a package's main map may carry: its title and its own ZIP's name.

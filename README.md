@@ -97,6 +97,7 @@ keep working:
 ./fps-bridge play --game quake2 --mod zaero     # Quake II (Yamagi Quake II, Q2PRO, KMQuake2)
 ./fps-bridge play --game halflife --mod they    # Half-Life (Steam, or Xash3D FWGS)
 ./fps-bridge play --game build --mod <package> [--map <map>]   # Build: the best port for the package's game
+#   without --map: the map the server names (layout.startMap), else the package's main map when clear, else the menu
 ```
 
 ## Quake

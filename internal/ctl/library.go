@@ -454,7 +454,7 @@ func (c *Controller) PlayItems() []PlayItem {
 					}
 				}
 				if n := len(m.Maps); n > 1 {
-					if mm := build.MainMap(m.Maps, buildNames(m)...); mm != "" {
+					if mm := startMap(m); mm != "" {
 						it.Sub += " · " + path.Base(mm)
 					} else {
 						it.Sub += fmt.Sprintf(" · %d maps", n)

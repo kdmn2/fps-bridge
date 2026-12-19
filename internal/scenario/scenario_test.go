@@ -41,8 +41,9 @@ func sum(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:
 type pkg struct {
 	id, family, title, baseGame string
 	baseDir, identFile          string // gamedir families: the base game's folder and file
-	gamedir, startMap           string // gamedir families: where the mod goes
+	gamedir, startMap           string // gamedir families: where the mod goes; Build: startMap is layout.startMap
 	zip                         []byte
+	wantMap                     string // Build: the map Play must start ("" = the menu)
 }
 
 // baseFile is one file the server offers for a base game (GET /api/v1/basegames).
@@ -56,8 +57,13 @@ var catalog = []pkg{
 		gamedir: "q1mod", startMap: "start", zip: zipOf(map[string]string{"q1mod/pak0.pak": "MODPAK", "q1mod/maps/start.bsp": "MAP"})},
 	{id: "pkg_q2", family: "quake2", title: "Quake II mod", baseGame: "quake2", baseDir: "baseq2", identFile: "pak0.pak",
 		gamedir: "q2mod", startMap: "base1", zip: zipOf(map[string]string{"q2mod/pak0.pak": "MODPAK", "q2mod/maps/base1.bsp": "MAP"})},
-	{id: "pkg_duke", family: "build", title: "Duke map", baseGame: "duke3d", zip: zipOf(map[string]string{"maps/dukemap.map": "MAP"})},
-	{id: "pkg_blood", family: "build", title: "Blood map", baseGame: "blood", zip: zipOf(map[string]string{"maps/bloodmap.map": "MAP"})},
+	{id: "pkg_duke", family: "build", title: "Duke map", baseGame: "duke3d", zip: zipOf(map[string]string{"maps/dukemap.map": "MAP"}),
+		wantMap: "maps/dukemap.map"},
+	// Two maps, neither named after the package: only the server's layout.startMap says which.
+	{id: "pkg_pack", family: "build", title: "Duke pack", baseGame: "duke3d", startMap: "B/second.map",
+		zip: zipOf(map[string]string{"A/first.map": "MAP", "B/second.map": "MAP"}), wantMap: "B/second.map"},
+	{id: "pkg_blood", family: "build", title: "Blood map", baseGame: "blood", zip: zipOf(map[string]string{"maps/bloodmap.map": "MAP"}),
+		wantMap: "maps/bloodmap.map"},
 }
 
 // Paths as an owner may upload them: Quake's in capitals, as on a GOG copy.
@@ -103,7 +109,7 @@ func newServer(t *testing.T, offerBaseFiles bool) *server {
 		js(w, map[string]any{"items": []any{
 			map[string]any{"collectionId": "col_quake", "family": "quake", "name": "Quake", "packageIds": []string{"pkg_q1"}},
 			map[string]any{"collectionId": "col_quake2", "family": "quake2", "name": "Quake II", "packageIds": []string{"pkg_q2"}},
-			map[string]any{"collectionId": "col_build", "family": "build", "name": "Build", "packageIds": []string{"pkg_duke", "pkg_blood"}},
+			map[string]any{"collectionId": "col_build", "family": "build", "name": "Build", "packageIds": []string{"pkg_duke", "pkg_pack", "pkg_blood"}},
 		}})
 	})
 	mux.HandleFunc("/api/v1/packages", func(w http.ResponseWriter, r *http.Request) {
@@ -143,7 +149,11 @@ func newServer(t *testing.T, offerBaseFiles bool) *server {
 			iwad["baseDir"], iwad["identFile"] = p.baseDir, p.identFile
 			m["layout"] = map[string]any{"model": "gamedir", "gamedir": p.gamedir, "startMap": p.startMap}
 		} else {
-			m["layout"] = map[string]any{"model": "loadorder"}
+			layout := map[string]any{"model": "loadorder"}
+			if p.startMap != "" {
+				layout["startMap"] = p.startMap
+			}
+			m["layout"] = layout
 		}
 		js(w, m)
 	})
@@ -340,6 +350,17 @@ func (d *device) requireReady(t *testing.T, j ctl.Job) {
 		}
 		if !strings.Contains(strings.Join(args, " "), p.id+".zip") && p.family == config.GameBuild {
 			t.Errorf("%s: the launch command does not load the package: %q", p.title, args)
+		}
+		if p.family == config.GameBuild {
+			got := ""
+			for i := range args {
+				if args[i] == "-map" && i+1 < len(args) {
+					got = args[i+1]
+				}
+			}
+			if got != p.wantMap {
+				t.Errorf("%s: starts map %q, want %q (%q)", p.title, got, p.wantMap, args)
+			}
 		}
 		if p.gamedir != "" && !strings.Contains(strings.Join(args, " "), p.gamedir) {
 			t.Errorf("%s: the launch command does not start the mod: %q", p.title, args)
