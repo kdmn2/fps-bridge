@@ -5,8 +5,12 @@
 # X11-only build crashes in eglInitialize under XWayland on some systems (seen on CachyOS, Intel).
 # Usage: [VERSION=v1.2.3] scripts/build-linux.sh [package]   (default ./cmd/fps-bridge) -> dist/<name>
 # VERSION is stamped into the binary for the self-updater; unset builds are "dev" and never check for updates.
+# scripts/check.sh runs first (formatting, vet, tests, device scenarios); SKIP_CHECKS=1 skips it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ "${SKIP_CHECKS:-}" != 1 ]]; then
+  scripts/check.sh
+fi
 pkg="${1:-./cmd/fps-bridge}"
 version="${VERSION:-dev}"
 out="dist/$(basename "$pkg")"

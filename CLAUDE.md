@@ -33,10 +33,13 @@ If a change needs something the server does not provide yet, change the server a
 ## Build and test
 
 ```bash
-go vet ./...
-go test ./... -count=1
-scripts/build-linux.sh ./cmd/fps-bridge   # Docker; builds dist/fps-bridge for SteamOS (glibc 2.34+)
+scripts/check.sh                          # gofmt, vet (+ Windows vet of the window), tests, race, device scenarios
+scripts/build-linux.sh ./cmd/fps-bridge   # runs check.sh, then Docker builds dist/fps-bridge for SteamOS (glibc 2.34+)
 ```
+
+`internal/scenario` holds whole-device checks against a fake server (sync like the window does, read the
+settings back from disk, every package playable). A feature that changes where files land or which
+settings a sync saves gets a scenario there.
 
 Go 1.26. Releases: `scripts/release.sh vX.Y.Z` (needs `gh` and Docker), which publishes the binary and the AppImage that the in-app updater uses. Ask before releasing.
 

@@ -250,7 +250,7 @@ if you tick "also delete downloaded files".
 `internal/bmm` API client, `internal/fetch` verified downloads, `internal/runner` options.json
 editing, `internal/couchdoom` descriptions.json, `internal/syncer` the orchestration,
 `internal/ui` the local page, `internal/quake` Quake port and base-folder detection and launch arguments,
-`internal/quakeinstall` safe zip unpacking into gamedirs. Tests use a fake server: `go test ./...`.
+`internal/quakeinstall` safe zip unpacking into gamedirs. Tests use a fake server: `scripts/check.sh` runs them all (also before every build), including the device scenarios in `internal/scenario`.
 
 ## Playing with automatic saves sync
 
