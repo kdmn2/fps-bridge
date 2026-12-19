@@ -32,6 +32,9 @@
   .phead { display:flex; gap:10px; align-items:baseline; margin-bottom:10px; flex-wrap:wrap; }
   label.row, .prow { display:flex; gap:12px; align-items:center; padding:10px 12px; border-radius:8px; background:var(--row); margin-bottom:6px; min-height:52px; }
   label.row { cursor:pointer; } label.row input { width:22px; height:22px; flex:none; accent-color:var(--acc); }
+  .colrow { display:flex; gap:6px; align-items:stretch; } .colrow > label { flex:1; min-width:0; }
+  .colrow > button { min-width:52px; margin-bottom:6px; } .items { margin-left:28px; }
+  .items label.row { min-height:44px; padding:6px 12px; }
   .grow { flex:1; min-width:0; } .badges { display:flex; gap:4px; }
   .mut { color:var(--mut); font-size:.9rem; } .err { color:var(--err); font-weight:600; } .warn { color:#f0b43c; font-size:.9rem; } .ok { color:var(--ok); font-weight:600; }
   .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px; }
@@ -58,7 +61,7 @@
   <div id="library">
     <div class="grid">
       <section class="panel cols" aria-labelledby="h-cols">
-        <div class="phead"><h2 id="h-cols">Collections</h2><span class="mut">tick what to keep on this device</span></div>
+        <div class="phead"><h2 id="h-cols">Collections</h2><span class="mut">tick what to keep on this device; ▸ lists the packages</span></div>
         <div id="cols" class="mut">Loading…</div>
         <div class="toolbar">
           <button id="all">All</button><button id="none">None</button><button id="reload">Reload</button>
@@ -92,7 +95,7 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const BADGE = { doom:'D', quake:'Q', quake2:'Q2', halflife:'HL', build:'B' };
-let st = null, lib = [], play = [], selected = new Set(), filter = '', timer = null, section = 'server';
+let st = null, lib = [], play = [], selected = new Set(), filter = '', timer = null, section = 'server', open = new Set();
 const title = g => (st?.games.find(x => x.id === g) || {}).title || g;
 const badge = g => `<span class="badge" style="background:var(--${g})" title="${esc(title(g))}">${BADGE[g]}</span>`;
 const shown = () => st.games.filter(g => g.shown).map(g => g.id);
@@ -118,20 +121,51 @@ function setFilter(g, remember) {
   renderChips(); renderCols(); renderPlay();
 }
 function visibleCols() { return filter ? lib.filter(c => (c.games[filter] || 0) > 0 || (filter === 'doom' && !c.count)) : lib; }
+/* A collection is chosen whole (its id: it also takes packages added later) or package by package
+   (their ids). The library lists the packages of an opened collection, and "Other" holds the
+   packages in no collection. */
+const itemsOf = c => (c.packages || []).filter(p => !filter || p.game === filter);
+function toggleWhole(c) {
+  const items = itemsOf(c);
+  if (selected.has(c.id) || items.some(p => selected.has(p.id))) { selected.delete(c.id); items.forEach(p => selected.delete(p.id)); }
+  else selected.add(c.id);
+}
+function toggleItem(c, id) {
+  if (selected.has(c.id)) { selected.delete(c.id); (c.packages || []).forEach(p => p.id === id ? selected.delete(p.id) : selected.add(p.id)); }
+  else selected.has(id) ? selected.delete(id) : selected.add(id);
+}
 function renderCols() {
   const cols = visibleCols();
   if (!cols.length) { $('cols').className = 'mut'; $('cols').textContent = filter ? `No collections with ${title(filter)} packages on the server.` : 'No collections on the server yet.'; return; }
   $('cols').className = '';
-  $('cols').innerHTML = cols.map(c => {
+  $('cols').innerHTML = cols.map((c, ci) => {
     const n = filter ? c.games[filter] || 0 : c.count;
     const games = Object.keys(BADGE).filter(g => c.games[g] > 0);
+    const items = itemsOf(c), whole = selected.has(c.id), some = items.filter(p => selected.has(p.id)).length;
+    const here = items.filter(p => p.downloaded).length;
     const miss = (c.missing || []).filter(m => !filter || m.game === filter).map(m => m.title + (m.count > 1 ? ` (${m.count} packages)` : ''));
     const note = miss.length ? `<br><span class="warn">Missing base game: ${esc(miss.join(', '))}. Those packages are skipped until it is found.</span>` : '';
-    return `<label class="row"><input type="checkbox" data-id="${esc(c.id)}" ${selected.has(c.id) ? 'checked' : ''}>
-      <span class="grow"><strong>${esc(c.name)}</strong><br><span class="mut">${n} package${n == 1 ? '' : 's'}${c.description ? ' · ' + esc(c.description) : ''}</span>${note}</span>
-      <span class="badges">${games.map(badge).join('')}</span></label>`;
+    const isOpen = open.has(c.id);
+    let h = `<div class="colrow"><label class="row"><input type="checkbox" data-col="${ci}" ${whole || some ? 'checked' : ''}>
+      <span class="grow"><strong>${esc(c.name)}</strong><br><span class="mut">${n} package${n == 1 ? '' : 's'}${!whole && some ? ` · ${some} chosen` : ''}${here ? ` · ${here} on this device` : ''}${c.description ? ' · ' + esc(c.description) : ''}</span>${note}</span>
+      <span class="badges">${games.map(badge).join('')}</span></label>` +
+      (items.length ? `<button data-open="${ci}" aria-expanded="${isOpen}" aria-label="${isOpen ? 'Hide' : 'List'} the packages of ${esc(c.name)}">${isOpen ? '▾' : '▸'}</button>` : '') + `</div>`;
+    if (isOpen) h += `<div class="items">` + items.map(p => {
+      const on = whole || selected.has(p.id);
+      const sub = p.downloaded ? (on ? 'on this device' : 'on this device · unticked') : on ? 'downloaded at the next sync' : '';
+      return `<label class="row"><input type="checkbox" data-col="${ci}" data-pkg="${esc(p.id)}" ${on ? 'checked' : ''}>
+        <span class="grow">${esc(p.title)}${sub ? `<br><span class="mut">${sub}</span>` : ''}</span>${filter ? '' : `<span class="badges">${badge(p.game)}</span>`}</label>`;
+    }).join('') + `</div>`;
+    return h;
   }).join('');
-  document.querySelectorAll('#cols input').forEach(i => i.onchange = () => { i.checked ? selected.add(i.dataset.id) : selected.delete(i.dataset.id); });
+  document.querySelectorAll('#cols input').forEach(i => {
+    const c = cols[+i.dataset.col];
+    if (!i.dataset.pkg) i.indeterminate = !selected.has(c.id) && itemsOf(c).some(p => selected.has(p.id));
+    i.onchange = () => { i.dataset.pkg ? toggleItem(c, i.dataset.pkg) : toggleWhole(c); renderCols(); };
+  });
+  document.querySelectorAll('#cols button[data-open]').forEach(b => b.onclick = () => {
+    const id = cols[+b.dataset.open].id; open.has(id) ? open.delete(id) : open.add(id); renderCols();
+  });
 }
 function renderPlay() {
   const items = play.filter(p => !filter || p.game === filter);
@@ -177,8 +211,8 @@ $('sync').onclick = async () => {
   catch (e) { $('summary').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 };
 $('cancel').onclick = () => api('/api/cancel', {});
-$('all').onclick = () => { visibleCols().forEach(c => selected.add(c.id)); renderCols(); };
-$('none').onclick = () => { visibleCols().forEach(c => selected.delete(c.id)); renderCols(); };
+$('all').onclick = () => { visibleCols().forEach(c => { itemsOf(c).forEach(p => selected.delete(p.id)); selected.add(c.id); }); renderCols(); };
+$('none').onclick = () => { visibleCols().forEach(c => { selected.delete(c.id); itemsOf(c).forEach(p => selected.delete(p.id)); }); renderCols(); };
 $('reload').onclick = loadLibrary;
 
 /* Settings: General sections, then one per game. */

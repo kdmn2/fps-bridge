@@ -69,6 +69,8 @@ type ui struct {
 	pads           chan gamepad.Action
 	clicks         map[string]*widget.Clickable // rows made each frame, by key
 	roundTick      bool                         // tick draws a radio dot (inside choiceRow)
+	partTick       bool                         // tick draws a dash: part of a collection is chosen
+	rowIndent      float32                      // checkRow's left inset, for a package row under its collection
 	rowWarn        string                       // checkRow adds this as an amber line (collections' missing base games)
 	gameSets       map[string]*gameSet          // per-game settings being edited
 	gameSetsLoaded bool
@@ -78,7 +80,10 @@ type ui struct {
 
 	// library
 	lib       []ctl.LibraryCollection
-	checked   map[string]bool
+	checked   map[string]bool // collection ids, package ids and "other" chosen
+	loaded    bool            // checked holds the choice (it is kept across Reload)
+	expanded  map[string]bool // collections opened to list their packages
+	colRows   []colRow        // the collection list's rows this frame
 	play      []ctl.PlayItem
 	playList  widget.List
 	chipList  layout.List
@@ -147,7 +152,7 @@ type ui struct {
 
 // Run opens the window and blocks until it is closed.
 func Run(c *ctl.Controller) {
-	u := &ui{c: c, checked: map[string]bool{}, clicks: map[string]*widget.Clickable{}, scale: 1.25,
+	u := &ui{c: c, checked: map[string]bool{}, expanded: map[string]bool{}, clicks: map[string]*widget.Clickable{}, scale: 1.25,
 		pads: make(chan gamepad.Action, 32), gameSets: map[string]*gameSet{}, section: "server"}
 	if v, err := strconv.ParseFloat(scaleEnv(), 32); err == nil && v > 0.3 && v < 5 {
 		u.scale, u.fixedScale = float32(v), true
@@ -582,12 +587,18 @@ func (u *ui) handle(gtx layout.Context) {
 	}
 	for u.allBtn.Clicked(gtx) {
 		for _, col := range u.visibleCols() {
+			for _, it := range col.ItemsFor(u.filter) {
+				delete(u.checked, it.ID)
+			}
 			u.checked[col.CollectionID] = true
 		}
 	}
 	for u.noneBtn.Clicked(gtx) {
 		for _, col := range u.visibleCols() {
-			u.checked[col.CollectionID] = false
+			delete(u.checked, col.CollectionID)
+			for _, it := range col.ItemsFor(u.filter) {
+				delete(u.checked, it.ID)
+			}
 		}
 	}
 	for u.reloadBtn.Clicked(gtx) {

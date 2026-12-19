@@ -31,7 +31,7 @@ func SyncBuild(ctx context.Context, d Deps, selected []string) (*Result, error) 
 		res.Warnings = append(res.Warnings, m)
 		logf("Warning: %s", m)
 	}
-	ids, _, err := selectedPackages(ctx, d, selected, warn)
+	ids, _, err := selectedPackages(ctx, d, "build", selected, warn)
 	if err != nil {
 		return nil, err
 	}

@@ -27,6 +27,78 @@ type LibraryCollection struct {
 	// Missing lists base games some of the packages need that this device lacks (servers that
 	// send baseGame only).
 	Missing []MissingBase
+	// Items are the packages one by one, in the collection's order, for choosing them singly.
+	Items []LibraryItem
+	// Other marks the made-up collection of the packages that are in no collection
+	// (CollectionID syncer.OtherCollection).
+	Other bool
+}
+
+// LibraryItem is one package of a library collection.
+type LibraryItem struct {
+	ID         string
+	Title      string
+	Game       string
+	Downloaded bool // on this device now
+}
+
+// IsPackageChoice reports whether an entry of a library choice is a single package.
+func IsPackageChoice(id string) bool { return syncer.IsPackageChoice(id) }
+
+// ChoiceState says how much of a collection a choice takes: all of it (the collection itself is
+// chosen, which also takes packages added to it later), some packages, or none. n counts the
+// chosen packages among items (all of them when the collection is chosen).
+func (l LibraryCollection) ChoiceState(chosen map[string]bool, items []LibraryItem) (whole bool, n int) {
+	if chosen[l.CollectionID] {
+		return true, len(items)
+	}
+	for _, it := range items {
+		if chosen[it.ID] {
+			n++
+		}
+	}
+	return false, n
+}
+
+// ItemsFor are the collection's packages of game ("" = all).
+func (l LibraryCollection) ItemsFor(game string) []LibraryItem {
+	if game == "" {
+		return l.Items
+	}
+	var out []LibraryItem
+	for _, it := range l.Items {
+		if it.Game == game {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// ToggleItem changes the choice of one package of the collection (items are the ones shown, for
+// the game filtered to). Unticking one package of a collection chosen whole keeps the others,
+// one by one; ticking the last unticked one leaves them chosen one by one.
+func (l LibraryCollection) ToggleItem(chosen map[string]bool, items []LibraryItem, id string) {
+	if chosen[l.CollectionID] {
+		delete(chosen, l.CollectionID)
+		for _, it := range l.Items {
+			chosen[it.ID] = it.ID != id
+		}
+		return
+	}
+	chosen[id] = !chosen[id]
+}
+
+// ToggleWhole ticks the whole collection, or unticks it and every package of it chosen singly.
+func (l LibraryCollection) ToggleWhole(chosen map[string]bool, items []LibraryItem) {
+	whole, n := l.ChoiceState(chosen, items)
+	if whole || n > 0 {
+		delete(chosen, l.CollectionID)
+		for _, it := range items {
+			delete(chosen, it.ID)
+		}
+		return
+	}
+	chosen[l.CollectionID] = true
 }
 
 // GameList returns the collection's games in display order.
@@ -60,8 +132,75 @@ func (c *Controller) Library(ctx context.Context) ([]LibraryCollection, error) {
 		released[id] = p.Family
 	}
 	out := libraryCollections(cols, released, cfg.ShownGames())
+	have := func(string, string) bool { return false }
+	if st, err := state.Load(config.DataDir()); err == nil {
+		have = func(game, id string) bool {
+			switch game {
+			case config.GameDoom:
+				_, ok := st.Packages[id]
+				return ok
+			case config.GameBuild:
+				_, ok := st.Build[id]
+				return ok
+			}
+			p, ok := st.Quake[id]
+			return ok && p.GameOf() == game
+		}
+	}
+	out = withItems(out, cols, pkgs, cfg.ShownGames(), have)
 	markMissing(out, pkgs, newBaseFinder(cfg, fsutil.Home()).found)
 	return out, nil
+}
+
+// withItems lists each collection's packages one by one and adds the "Other" collection: the
+// released packages of the shown games that are in no collection on the server, by title.
+func withItems(lib []LibraryCollection, cols []bmm.Collection, pkgs map[string]bmm.ReleasedPackage, shown []string, have func(game, id string) bool) []LibraryCollection {
+	item := func(id string) LibraryItem {
+		p := pkgs[id]
+		t := p.Title
+		if t == "" {
+			t = id
+		}
+		return LibraryItem{ID: id, Title: t, Game: p.Family, Downloaded: have(p.Family, id)}
+	}
+	for i := range lib {
+		lib[i].Items = nil
+		for _, id := range lib[i].PackageIDs {
+			lib[i].Items = append(lib[i].Items, item(id))
+		}
+	}
+	inCol := map[string]bool{}
+	for _, c := range cols {
+		for _, id := range c.PackageIDs {
+			inCol[id] = true
+		}
+	}
+	isShown := map[string]bool{}
+	for _, g := range shown {
+		isShown[g] = true
+	}
+	other := LibraryCollection{Collection: bmm.Collection{CollectionID: syncer.OtherCollection, Name: syncer.OtherGroup,
+		Description: "packages in no collection"}, Games: map[string]int{}, Other: true}
+	for id, p := range pkgs {
+		if !inCol[id] && isShown[p.Family] {
+			other.Items = append(other.Items, item(id))
+			other.Games[p.Family]++
+		}
+	}
+	if len(other.Items) == 0 {
+		return lib
+	}
+	sort.Slice(other.Items, func(i, j int) bool {
+		a, b := strings.ToLower(other.Items[i].Title), strings.ToLower(other.Items[j].Title)
+		if a != b {
+			return a < b
+		}
+		return other.Items[i].ID < other.Items[j].ID
+	})
+	for _, it := range other.Items {
+		other.PackageIDs = append(other.PackageIDs, it.ID)
+	}
+	return append(lib, other)
 }
 
 // libraryCollections keeps each collection's released packages of the shown games. Collections
@@ -121,12 +260,19 @@ type gamePlan struct {
 }
 
 // planGames splits a library selection by game. only limits it to one game ("" = every shown
-// game). A game is synced when some chosen collection holds its packages, or when it had a choice
-// before (so unticking its last collection removes its packages).
+// game). A game is synced when some chosen collection or package holds its packages, or when it
+// had a choice before (so unticking its last collection removes its packages). A package chosen
+// on its own goes to its game's choice.
 func planGames(selected []string, cols []LibraryCollection, prev func(string) []string, shown []string, only string) []gamePlan {
 	isSel := map[string]bool{}
 	for _, id := range selected {
 		isSel[id] = true
+	}
+	gameOf := map[string]string{}
+	for _, col := range cols {
+		for _, it := range col.Items {
+			gameOf[it.ID] = it.Game
+		}
 	}
 	var out []gamePlan
 	for _, g := range shown {
@@ -137,6 +283,11 @@ func planGames(selected []string, cols []LibraryCollection, prev func(string) []
 		for _, col := range cols {
 			if isSel[col.CollectionID] && (col.Games[g] > 0 || g == config.GameDoom && len(col.PackageIDs) == 0) {
 				sel = append(sel, col.CollectionID)
+			}
+		}
+		for _, id := range selected {
+			if IsPackageChoice(id) && gameOf[id] == g {
+				sel = append(sel, id)
 			}
 		}
 		if len(sel) == 0 && len(prev(g)) == 0 {
@@ -168,7 +319,7 @@ func (c *Controller) StartLibrary(selected []string, cols []LibraryCollection, o
 	plans := planGames(selected, cols, st.SelectedFor, cfg.ShownGames(), only)
 	if len(plans) == 0 {
 		c.mu.Unlock()
-		return errors.New("tick at least one collection first")
+		return errors.New("tick at least one collection or package first")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel = cancel

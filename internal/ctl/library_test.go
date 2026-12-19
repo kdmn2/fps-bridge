@@ -49,3 +49,70 @@ func TestShownGames(t *testing.T) {
 		t.Fatalf("shown = %v", got)
 	}
 }
+
+func TestLibraryItemsOtherAndSinglePackages(t *testing.T) {
+	cols := []bmm.Collection{
+		{CollectionID: "col_j", Name: "Jams", PackageIDs: []string{"pkg_q1", "pkg_d1"}},
+	}
+	pkgs := map[string]bmm.ReleasedPackage{
+		"pkg_q1": {Family: "quake", Title: "Q one"}, "pkg_d1": {Family: "doom", Title: "D one"},
+		"pkg_q2": {Family: "quake", Title: "b loose"}, "pkg_q3": {Family: "quake", Title: "A loose"},
+		"pkg_h1": {Family: "halflife", Title: "hidden game"},
+	}
+	released := map[string]string{}
+	for id, p := range pkgs {
+		released[id] = p.Family
+	}
+	shown := []string{"doom", "quake"}
+	have := func(game, id string) bool { return id == "pkg_q1" }
+	lib := withItems(libraryCollections(cols, released, shown), cols, pkgs, shown, have)
+	if len(lib) != 2 || !lib[1].Other || lib[1].CollectionID != "other" {
+		t.Fatalf("library = %+v", lib)
+	}
+	if it := lib[0].Items; len(it) != 2 || it[0] != (LibraryItem{"pkg_q1", "Q one", "quake", true}) || it[1].Game != "doom" {
+		t.Fatalf("items = %+v", it)
+	}
+	if it := lib[1].Items; len(it) != 2 || it[0].ID != "pkg_q3" || it[1].ID != "pkg_q2" || lib[1].Games["quake"] != 2 {
+		t.Fatalf("other = %+v", lib[1])
+	}
+
+	// Unticking one package of a collection chosen whole keeps the others one by one.
+	chosen := map[string]bool{"col_j": true}
+	quakeItems := lib[0].ItemsFor("quake")
+	lib[0].ToggleItem(chosen, quakeItems, "pkg_q1")
+	if chosen["col_j"] || chosen["pkg_q1"] || !chosen["pkg_d1"] {
+		t.Fatalf("after unticking one = %v", chosen)
+	}
+	if whole, n := lib[0].ChoiceState(chosen, lib[0].Items); whole || n != 1 {
+		t.Fatalf("state = %v %d", whole, n)
+	}
+	lib[0].ToggleWhole(chosen, lib[0].Items) // part chosen: clears it
+	if len(selectedIDs(chosen)) != 0 {
+		t.Fatalf("after clearing = %v", chosen)
+	}
+	lib[0].ToggleWhole(chosen, lib[0].Items)
+	if !chosen["col_j"] {
+		t.Fatal("whole collection not ticked")
+	}
+
+	// Single packages go to their own game's plan.
+	plans := planGames([]string{"pkg_d1", "pkg_q3"}, lib, func(string) []string { return nil }, shown, "")
+	want := []gamePlan{{"doom", []string{"pkg_d1"}}, {"quake", []string{"pkg_q3"}}}
+	if !reflect.DeepEqual(plans, want) {
+		t.Fatalf("plans = %+v", plans)
+	}
+	plans = planGames([]string{"other"}, lib, func(string) []string { return nil }, shown, "")
+	if !reflect.DeepEqual(plans, []gamePlan{{"quake", []string{"other"}}}) {
+		t.Fatalf("other plans = %+v", plans)
+	}
+}
+
+func selectedIDs(m map[string]bool) []string {
+	var out []string
+	for id, on := range m {
+		if on {
+			out = append(out, id)
+		}
+	}
+	return out
+}

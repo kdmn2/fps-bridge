@@ -116,7 +116,7 @@ func TestDecodesFamilyFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pkgs["q"] != (ReleasedPackage{Family: FamilyQuake, BaseGame: "hipnotic"}) {
+	if pkgs["q"] != (ReleasedPackage{Family: FamilyQuake, BaseGame: "hipnotic", Title: pkgs["q"].Title}) {
 		t.Fatalf("packages = %v", pkgs)
 	}
 }

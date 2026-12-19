@@ -100,14 +100,9 @@ func (u *ui) reload() {
 				return
 			}
 			u.lib = lib
-			old := u.checked
-			u.checked = map[string]bool{}
-			for _, col := range lib {
-				if v, ok := old[col.CollectionID]; ok {
-					u.checked[col.CollectionID] = v
-				} else {
-					u.checked[col.CollectionID] = sel[col.CollectionID]
-				}
+			// Reload keeps ticks not synced yet; the first load takes the saved choice.
+			if !u.loaded {
+				u.checked, u.loaded = sel, true
 			}
 		}
 		u.w.Invalidate()
@@ -139,15 +134,73 @@ func (u *ui) visiblePlay() []ctl.PlayItem {
 	return out
 }
 
-// selected lists the ticked collections.
+// selected lists the ticked collections and packages the server still has.
 func (u *ui) selected() []string {
 	var ids []string
+	seen := map[string]bool{}
+	add := func(id string) {
+		if u.checked[id] && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
 	for _, col := range u.lib {
-		if u.checked[col.CollectionID] {
-			ids = append(ids, col.CollectionID)
+		add(col.CollectionID)
+	}
+	for _, col := range u.lib {
+		for _, it := range col.Items {
+			add(it.ID)
 		}
 	}
 	return ids
+}
+
+// colRow is one row of the collection list: a collection, or (item >= 0) one of its packages.
+type colRow struct {
+	col  int // index into visibleCols
+	item int // index into the collection's ItemsFor(filter); -1 for the collection
+}
+
+// buildColRows lists the rows of the visible collections, packages under the opened ones.
+func (u *ui) buildColRows(cols []ctl.LibraryCollection) []colRow {
+	var rows []colRow
+	for i, col := range cols {
+		rows = append(rows, colRow{i, -1})
+		if u.expanded[col.CollectionID] {
+			for j := range col.ItemsFor(u.filter) {
+				rows = append(rows, colRow{i, j})
+			}
+		}
+	}
+	return rows
+}
+
+// treeMove opens and closes collections with the controller like a tree: Right opens a closed
+// collection, Left closes an open one, Left on a package goes up to its collection. It reports
+// whether it used the move (else the move goes on to the next zone).
+func (u *ui) treeMove(gtx layout.Context, a action) bool {
+	i := u.nav.cur.index
+	if i < 0 || i >= len(u.colRows) {
+		return false
+	}
+	r := u.colRows[i]
+	cols := u.visibleCols()
+	if r.col >= len(cols) {
+		return false
+	}
+	id := cols[r.col].CollectionID
+	switch {
+	case a == actRight && r.item < 0 && !u.expanded[id] && len(cols[r.col].ItemsFor(u.filter)) > 0:
+		u.expanded[id] = true
+	case a == actLeft && r.item < 0 && u.expanded[id]:
+		u.expanded[id] = false
+	case a == actLeft && r.item >= 0:
+		u.focusAt(gtx, zCols, i-r.item-1)
+	default:
+		return false
+	}
+	u.w.Invalidate()
+	return true
 }
 
 // startSync syncs the ticked collections for the filtered game, or every shown game.
@@ -234,16 +287,21 @@ func (u *ui) checkRow(gtx layout.Context, zone, idx int, b *widget.Clickable, on
 			}
 			return u.surface(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				return layout.Inset{Top: u.dp(10), Bottom: u.dp(10), Left: u.dp(12), Right: u.dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				pad := u.dp(10)
+				size := float32(18)
+				if u.rowIndent > 0 {
+					pad, size = u.dp(7), 16
+				}
+				return layout.Inset{Top: pad, Bottom: pad, Left: u.dp(12), Right: u.dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.tick(gtx, on) }),
 						layout.Rigid(layout.Spacer{Width: u.dp(12)}.Layout),
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 							warn := u.rowWarn
 							if sub == "" && warn == "" {
-								return u.label(txt, u.theme.fg, 18)(gtx)
+								return u.label(txt, u.theme.fg, size)(gtx)
 							}
-							lines := []layout.FlexChild{layout.Rigid(u.label(txt, u.theme.fg, 18))}
+							lines := []layout.FlexChild{layout.Rigid(u.label(txt, u.theme.fg, size))}
 							if sub != "" {
 								lines = append(lines, layout.Rigid(u.label(sub, muted, 14)))
 							}
@@ -286,6 +344,13 @@ func (u *ui) tick(gtx layout.Context, on bool) layout.Dimensions {
 			in := s / 4
 			inner := image.Rectangle{Min: image.Pt(in, in), Max: image.Pt(s-in, s-in)}
 			paint.FillShape(gtx.Ops, u.theme.accentFg, clip.UniformRRect(inner, (s-2*in)/2).Op(gtx.Ops))
+		} else if u.partTick { // part of a collection: a dash
+			f := float32(s)
+			var p clip.Path
+			p.Begin(gtx.Ops)
+			p.MoveTo(f32.Pt(f*0.26, f*0.5))
+			p.LineTo(f32.Pt(f*0.74, f*0.5))
+			paint.FillShape(gtx.Ops, u.theme.accentFg, clip.Stroke{Path: p.End(), Width: f * 0.13}.Op())
 		} else { // tick box: a check mark
 			f := float32(s)
 			var p clip.Path
@@ -436,11 +501,12 @@ func (u *ui) panel(gtx layout.Context, title, note string, body layout.Widget) l
 
 func (u *ui) collectionsPanel(gtx layout.Context, busy bool) layout.Dimensions {
 	cols := u.visibleCols()
-	u.zone(zCols, &u.colList, len(cols))
+	u.colRows = u.buildColRows(cols)
+	u.zone(zCols, &u.colList, len(u.colRows))
 	u.rowZone(zColBtns)
 	u.links(zCols, navLinks{right: zPlay, down: zColBtns})
 	u.links(zColBtns, navLinks{up: zCols, right: zPlay, down: zFooter})
-	note := "tick what to keep on this device"
+	note := "tick what to keep on this device; ▸ lists the packages"
 	return u.panel(gtx, "Collections", note, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -458,40 +524,15 @@ func (u *ui) collectionsPanel(gtx layout.Context, busy bool) layout.Dimensions {
 				if busy {
 					gtx = gtx.Disabled()
 				}
-				return u.list(&u.colList).Layout(gtx, len(cols), func(gtx layout.Context, i int) layout.Dimensions {
-					col := cols[i]
-					b := u.clk("col:" + col.CollectionID)
-					for b.Clicked(gtx) {
-						if !busy {
-							u.checked[col.CollectionID] = !u.checked[col.CollectionID]
-						}
+				rows := u.colRows
+				return u.list(&u.colList).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
+					r := rows[i]
+					col := cols[r.col]
+					items := col.ItemsFor(u.filter)
+					if r.item >= 0 {
+						return u.itemRow(gtx, i, col, items, items[r.item], busy)
 					}
-					n := len(col.PackageIDs)
-					if u.filter != "" {
-						n = col.Games[u.filter]
-					}
-					sub := fmt.Sprintf("%d package", n)
-					if n != 1 {
-						sub += "s"
-					}
-					if col.Description != "" {
-						sub += " · " + col.Description
-					}
-					games := col.GameList()
-					return layout.Inset{Bottom: u.dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						u.rowWarn = col.MissingNote(u.filter)
-						defer func() { u.rowWarn = "" }()
-						return u.checkRow(gtx, zCols, i, b, u.checked[col.CollectionID], col.Name, sub, func(gtx layout.Context) layout.Dimensions {
-							fc := make([]layout.FlexChild, 0, len(games))
-							for _, g := range games {
-								g := g
-								fc = append(fc, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									return layout.Inset{Left: u.dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.badge(gtx, g) })
-								}))
-							}
-							return layout.Flex{Alignment: layout.Middle}.Layout(gtx, fc...)
-						})
-					})
+					return u.collectionRow(gtx, i, col, items, busy)
 				})
 			}),
 			layout.Rigid(layout.Spacer{Height: u.dp(8)}.Layout),
@@ -511,6 +552,107 @@ func (u *ui) collectionsPanel(gtx layout.Context, busy bool) layout.Dimensions {
 				)
 			}),
 		)
+	})
+}
+
+// collectionRow is a collection's row: a tick for the whole of it (a dash when some packages are
+// chosen one by one), how many packages it has and how many are here, its games, and ▸ / ▾ to
+// list its packages.
+func (u *ui) collectionRow(gtx layout.Context, i int, col ctl.LibraryCollection, items []ctl.LibraryItem, busy bool) layout.Dimensions {
+	b := u.clk("col:" + col.CollectionID)
+	for b.Clicked(gtx) {
+		if !busy {
+			col.ToggleWhole(u.checked, items)
+		}
+	}
+	ex := u.clk("expand:" + col.CollectionID)
+	for ex.Clicked(gtx) {
+		u.expanded[col.CollectionID] = !u.expanded[col.CollectionID]
+	}
+	whole, n := col.ChoiceState(u.checked, items)
+	here := 0
+	for _, it := range items {
+		if it.Downloaded {
+			here++
+		}
+	}
+	total := len(col.PackageIDs)
+	if u.filter != "" {
+		total = col.Games[u.filter]
+	}
+	sub := fmt.Sprintf("%d package", total)
+	if total != 1 {
+		sub += "s"
+	}
+	if !whole && n > 0 {
+		sub += fmt.Sprintf(" · %d chosen", n)
+	}
+	if here > 0 {
+		sub += fmt.Sprintf(" · %d on this device", here)
+	}
+	if col.Description != "" {
+		sub += " · " + col.Description
+	}
+	games := col.GameList()
+	return layout.Inset{Bottom: u.dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				u.rowWarn = col.MissingNote(u.filter)
+				u.partTick = !whole && n > 0
+				defer func() { u.rowWarn, u.partTick = "", false }()
+				return u.checkRow(gtx, zCols, i, b, whole || n > 0, col.Name, sub, func(gtx layout.Context) layout.Dimensions {
+					fc := make([]layout.FlexChild, 0, len(games))
+					for _, g := range games {
+						g := g
+						fc = append(fc, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return layout.Inset{Left: u.dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.badge(gtx, g) })
+						}))
+					}
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx, fc...)
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if len(items) == 0 {
+					return layout.Dimensions{}
+				}
+				arrow := "▸"
+				if u.expanded[col.CollectionID] {
+					arrow = "▾"
+				}
+				return layout.Inset{Left: u.dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return u.plainButton(gtx, ex, arrow, false, true)
+				})
+			}),
+		)
+	})
+}
+
+// itemRow is one package under an opened collection: its own tick, and whether it is here.
+func (u *ui) itemRow(gtx layout.Context, i int, col ctl.LibraryCollection, items []ctl.LibraryItem, it ctl.LibraryItem, busy bool) layout.Dimensions {
+	b := u.clk("item:" + col.CollectionID + ":" + it.ID)
+	for b.Clicked(gtx) {
+		if !busy {
+			col.ToggleItem(u.checked, items, it.ID)
+		}
+	}
+	on := u.checked[col.CollectionID] || u.checked[it.ID]
+	var sub string
+	switch {
+	case it.Downloaded && !on:
+		sub = "on this device · unticked"
+	case it.Downloaded:
+		sub = "on this device"
+	case on:
+		sub = "downloaded at the next sync"
+	}
+	return layout.Inset{Bottom: u.dp(4), Left: u.dp(28)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		var trail layout.Widget
+		if u.filter == "" {
+			trail = func(gtx layout.Context) layout.Dimensions { return u.badge(gtx, it.Game) }
+		}
+		u.rowIndent = 1
+		defer func() { u.rowIndent = 0 }()
+		return u.checkRow(gtx, zCols, i, b, on, it.Title, sub, trail)
 	})
 }
 

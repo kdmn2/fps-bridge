@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"fps-bridge/internal/bmm"
@@ -77,7 +78,7 @@ func Sync(ctx context.Context, d Deps, selected []string) (*Result, error) {
 		res.Warnings = append(res.Warnings, msg)
 		d.logf("Warning: %s", msg)
 	}
-	pkgIDs, groupOf, err := selectedPackages(ctx, d, selected, warn)
+	pkgIDs, groupOf, err := selectedPackages(ctx, d, "doom", selected, warn)
 	if err != nil {
 		return nil, err
 	}
@@ -332,9 +333,22 @@ func latestRelease(d Deps, pkg *bmm.Package) (string, error) {
 	return "", fmt.Errorf("%s: no published release on the server (publish one in the admin page), skipped", pkg.Title)
 }
 
-// selectedPackages lists the package IDs of the selected collections, each once, with the name
-// of the first selected collection holding it.
-func selectedPackages(ctx context.Context, d Deps, selected []string, warn func(string, ...any)) ([]string, map[string]string, error) {
+// OtherCollection stands, in a choice, for every released package of the game that is in no
+// collection on the server (the library shows them as "Other").
+const OtherCollection = "other"
+
+// OtherGroup names the group of packages that are in no collection.
+const OtherGroup = "Other"
+
+// IsPackageChoice reports whether an entry of a choice is a single package (server package ids
+// start "pkg_") rather than a collection.
+func IsPackageChoice(id string) bool { return strings.HasPrefix(id, "pkg_") }
+
+// selectedPackages lists the package IDs of a choice of game, each once, with the name of the
+// group it shows in: the first chosen collection holding it, for a package chosen on its own the
+// first collection on the server holding it, else OtherGroup. A choice holds collection ids,
+// package ids (IsPackageChoice) and OtherCollection.
+func selectedPackages(ctx context.Context, d Deps, game string, selected []string, warn func(string, ...any)) ([]string, map[string]string, error) {
 	if d.Client.OnWait == nil {
 		d.Client.OnWait = func(m string) { d.logf("%s", m) }
 	}
@@ -344,23 +358,70 @@ func selectedPackages(ctx context.Context, d Deps, selected []string, warn func(
 		return nil, nil, err
 	}
 	byID := map[string]bmm.Collection{}
+	homeOf := map[string]string{} // package -> first collection holding it
 	for _, c := range cols {
 		byID[c.CollectionID] = c
+		for _, p := range c.PackageIDs {
+			if _, ok := homeOf[p]; !ok {
+				homeOf[p] = c.Name
+			}
+		}
 	}
 	var pkgIDs []string
 	groupOf := map[string]string{}
+	add := func(p, group string) {
+		if _, seen := groupOf[p]; !seen {
+			groupOf[p] = group
+			pkgIDs = append(pkgIDs, p)
+		}
+	}
+	// Whole collections first, so a package also chosen on its own keeps the chosen
+	// collection's group.
 	for _, id := range selected {
+		if IsPackageChoice(id) {
+			continue
+		}
+		if id == OtherCollection {
+			rel, err := d.Client.ReleasedPackages(ctx, game)
+			if err != nil {
+				return nil, nil, err
+			}
+			var loose []string
+			for p := range rel {
+				if _, inCol := homeOf[p]; !inCol {
+					loose = append(loose, p)
+				}
+			}
+			sort.Slice(loose, func(i, j int) bool {
+				a, b := strings.ToLower(rel[loose[i]].Title), strings.ToLower(rel[loose[j]].Title)
+				if a != b {
+					return a < b
+				}
+				return loose[i] < loose[j]
+			})
+			for _, p := range loose {
+				add(p, OtherGroup)
+			}
+			continue
+		}
 		c, ok := byID[id]
 		if !ok {
 			warn("collection %s no longer exists on the server", id)
 			continue
 		}
 		for _, p := range c.PackageIDs {
-			if _, seen := groupOf[p]; !seen {
-				groupOf[p] = c.Name
-				pkgIDs = append(pkgIDs, p)
-			}
+			add(p, c.Name)
 		}
+	}
+	for _, id := range selected {
+		if !IsPackageChoice(id) {
+			continue
+		}
+		g, ok := homeOf[id]
+		if !ok {
+			g = OtherGroup
+		}
+		add(id, g)
 	}
 	return pkgIDs, groupOf, nil
 }

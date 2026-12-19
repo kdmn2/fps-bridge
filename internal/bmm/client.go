@@ -322,6 +322,7 @@ func (c *Client) ReleasedPackageIDs(ctx context.Context, family string) (map[str
 type ReleasedPackage struct {
 	Family   string // see GameFamily
 	BaseGame string // "" from older servers
+	Title    string
 }
 
 // ReleasedPackages is ReleasedPackageIDs with each package's base game.
@@ -355,7 +356,7 @@ func (c *Client) ReleasedPackages(ctx context.Context, family string) (map[strin
 					continue
 				}
 				if p.LatestReleaseID != nil && *p.LatestReleaseID != "" {
-					out[p.PackageID] = ReleasedPackage{Family: f, BaseGame: p.BaseGame}
+					out[p.PackageID] = ReleasedPackage{Family: f, BaseGame: p.BaseGame, Title: p.Title}
 				}
 			}
 			if page.NextCursor == nil || *page.NextCursor == "" {

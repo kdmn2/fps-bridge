@@ -210,6 +210,9 @@ func (u *ui) move(gtx layout.Context, a action) {
 			u.focusAt(gtx, zones[zi+1], u.firstShown(zones[zi+1]))
 		}
 	case actLeft, actRight:
+		if z == zCols && u.screen == screenMain && u.treeMove(gtx, a) {
+			return
+		}
 		step := 1
 		if a == actLeft {
 			step = -1

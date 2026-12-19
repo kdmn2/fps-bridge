@@ -68,7 +68,7 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 		res.Warnings = append(res.Warnings, msg)
 		d.logf("Warning: %s", msg)
 	}
-	pkgIDs, _, err := selectedPackages(ctx, d, selected, warn)
+	pkgIDs, _, err := selectedPackages(ctx, d, game, selected, warn)
 	if err != nil {
 		return nil, err
 	}

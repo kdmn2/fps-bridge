@@ -168,6 +168,12 @@ func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
 		Title string `json:"title"`
 		Count int    `json:"count"`
 	}
+	type pkg struct {
+		ID         string `json:"id"`
+		Title      string `json:"title"`
+		Game       string `json:"game"`
+		Downloaded bool   `json:"downloaded,omitempty"`
+	}
 	type item struct {
 		ID          string         `json:"id"`
 		Name        string         `json:"name"`
@@ -175,10 +181,15 @@ func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
 		Count       int            `json:"count"`
 		Games       map[string]int `json:"games"`
 		Missing     []missing      `json:"missing,omitempty"` // base games this device lacks
+		Packages    []pkg          `json:"packages"`          // to choose one by one
+		Other       bool           `json:"other,omitempty"`   // the packages in no collection
 	}
 	out := make([]item, 0, len(lib))
 	for _, c := range lib {
-		it := item{c.CollectionID, c.Name, c.Description, len(c.PackageIDs), c.Games, nil}
+		it := item{c.CollectionID, c.Name, c.Description, len(c.PackageIDs), c.Games, nil, []pkg{}, c.Other}
+		for _, p := range c.Items {
+			it.Packages = append(it.Packages, pkg{p.ID, p.Title, p.Game, p.Downloaded})
+		}
 		for _, m := range c.Missing {
 			it.Missing = append(it.Missing, missing{m.Game, m.Title, m.Count})
 		}

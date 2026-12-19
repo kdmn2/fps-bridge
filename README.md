@@ -48,7 +48,12 @@ games. The row of chips at the top filters it to one game and lends that game it
 everything. Every collection and Play entry carries a game badge (D, Q, Q2, HL, B).
 
 - **Collections**: tick the ones to keep on this device. A collection may hold packages of several games;
-  each game gets the collections that hold its packages.
+  each game gets the collections that hold its packages. ▸ (or Right on the controller; Left closes it)
+  lists a collection's packages: tick single ones instead of the whole collection. A ticked
+  collection also takes packages added to it later; single picks stay as they are. Unticking one
+  package of a ticked collection keeps the others ticked one by one. Packages that are in no
+  collection on the server are listed under **Other**. Each package row says whether it is on this
+  device.
 - **Play**: couch-doom, couch-quake (or plain Quake), and every installed Quake / Quake II / Half-Life mod
   and Build package. Each entry says which port starts it, or why it cannot start. Play syncs saves before
   and after and reopens the window when the game closes.
@@ -226,7 +231,7 @@ port. They are rebuilt at every sync. Close couch-doom first; it rewrites its se
 3. Uses the engine named in Settings (blank: a ZDoom-family port that looks like a Doom port, else the first ZDoom-family one) 
 4. Finds the commercial IWAD the release needs by SHA-256 in the IWAD folder
    (it is never downloaded). Redistributable IWADs are downloaded.
-5. Replaces only the presets under its own separators in `doom-bridge.json` (one `--- <collection name> ---` group per synced collection; a package in several collections goes under the first one selected)
+5. Replaces only the presets under its own separators in `doom-bridge.json` (one `--- <collection name> ---` group per synced collection; a package in several collections goes under the first one selected; a package picked on its own goes under the first collection holding it on the server, or `--- Other ---`)
    (unknown keys elsewhere in the file are preserved; the three newest backups are kept as
    `doom-bridge.json.bridge-*.bak`). A package that fails transiently keeps its previous preset.
 6. Writes title, author and description for each map into couch-doom's `descriptions.json`
