@@ -9,6 +9,7 @@ package unpack
 import (
 	"archive/zip"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
 	"path"
@@ -90,6 +91,12 @@ func stem(name string) string {
 // largest WAD/PK3 member; DEH/BEX members named like it are loaded after it. Other
 // members (readmes, optional add-on WADs) are not extracted; their names are in skipped.
 func Wrapped(zipPath, destDir string) (loads []string, skipped []string, wrapped bool, err error) {
+	return WrappedVerify(zipPath, destDir, false)
+}
+
+// WrappedVerify is Wrapped; with verify, a file already extracted is checked against the zip
+// member's CRC-32 (not only its size) and extracted again when it differs.
+func WrappedVerify(zipPath, destDir string, verify bool) (loads []string, skipped []string, wrapped bool, err error) {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return nil, nil, false, nil // not a readable zip: let the engine decide
@@ -132,7 +139,7 @@ func Wrapped(zipPath, destDir string) (loads []string, skipped []string, wrapped
 		}
 		seen[strings.ToLower(name)] = true
 		dest := filepath.Join(destDir, name)
-		if err := extract(f, dest); err != nil {
+		if err := extract(f, dest, verify); err != nil {
 			return nil, nil, true, fmt.Errorf("%s: %w", f.Name, err)
 		}
 		loads = append(loads, dest)
@@ -140,11 +147,11 @@ func Wrapped(zipPath, destDir string) (loads []string, skipped []string, wrapped
 	return loads, skipped, true, nil
 }
 
-func extract(f *zip.File, dest string) error {
+func extract(f *zip.File, dest string, verify bool) error {
 	if f.UncompressedSize64 > maxMember {
 		return fmt.Errorf("member too large (%d bytes)", f.UncompressedSize64)
 	}
-	if st, err := os.Stat(dest); err == nil && uint64(st.Size()) == f.UncompressedSize64 {
+	if st, err := os.Stat(dest); err == nil && uint64(st.Size()) == f.UncompressedSize64 && (!verify || sameCRC(dest, f.CRC32)) {
 		return nil // already extracted; the zip's CRC was verified when it was written
 	}
 	rc, err := f.Open()
@@ -170,4 +177,18 @@ func extract(f *zip.File, dest string) error {
 		return err
 	}
 	return os.Rename(part, dest)
+}
+
+// sameCRC reports whether the file at p has the CRC-32 want.
+func sameCRC(p string, want uint32) bool {
+	fh, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer fh.Close()
+	h := crc32.NewIEEE()
+	if _, err := io.Copy(h, fh); err != nil {
+		return false
+	}
+	return h.Sum32() == want
 }

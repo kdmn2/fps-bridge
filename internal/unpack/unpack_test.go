@@ -80,3 +80,24 @@ func TestMapsFolderOfWadsIsUnpacked(t *testing.T) {
 		t.Fatalf("loads=%v ok=%v err=%v", loads, ok, err)
 	}
 }
+
+// With verify, an unpacked WAD changed in place (same size) is extracted again.
+func TestVerifyReextractsChangedWad(t *testing.T) {
+	z := makeZip(t, map[string]string{"moon.wad": "MAINMAINMAIN"})
+	dest := t.TempDir()
+	loads, _, _, err := Wrapped(z, dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(loads[0], []byte("XXXXXXXXXXXX"), 0o644)
+	Wrapped(z, dest)
+	if b, _ := os.ReadFile(loads[0]); string(b) != "XXXXXXXXXXXX" {
+		t.Fatal("without verify the size check alone should keep the file")
+	}
+	if _, _, _, err := WrappedVerify(z, dest, true); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(loads[0]); string(b) != "MAINMAINMAIN" {
+		t.Fatalf("with verify: %q", b)
+	}
+}

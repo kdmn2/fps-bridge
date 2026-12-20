@@ -129,7 +129,9 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 			res.Skipped++
 			continue
 		}
-		if hadPrior && quakeUpToDate(prior, basedir, pl) {
+		// With VerifyFiles the mod is installed again from its hash-checked ZIPs, which replaces
+		// every file the bridge put there and keeps the player's own.
+		if hadPrior && !d.Cfg.VerifyFiles && quakeUpToDate(prior, basedir, pl) {
 			// Same release in the same place, nothing deleted: unpacking a big mod
 			// again on every sync would only cost time.
 			newPkgs[id] = prior

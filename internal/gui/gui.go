@@ -122,6 +122,7 @@ type ui struct {
 	openBtn        widget.Clickable
 	sepSaves       widget.Bool
 	autoSaves      widget.Bool
+	verifyFiles    widget.Bool
 	deviceSaves    widget.Bool // saves in this device's own space instead of the shared one
 	devHint        string
 	launchBtn      widget.Clickable
@@ -378,6 +379,7 @@ func (u *ui) loadSettings() {
 	}
 	u.sepSaves.Value = !cfg.SharedSaves
 	u.autoSaves.Value = cfg.AutoSyncSaves
+	u.verifyFiles.Value = cfg.VerifyFiles
 	u.deviceSaves.Value = cfg.SaveSpace == "device"
 	for _, f := range u.fields {
 		f.editor.SetText(f.get(cc))
@@ -414,6 +416,7 @@ func (u *ui) saveSettings() error {
 		}
 		c.SharedSaves = !u.sepSaves.Value
 		c.AutoSyncSaves = u.autoSaves.Value
+		c.VerifyFiles = u.verifyFiles.Value
 		c.SaveSpace = ""
 		if u.deviceSaves.Value {
 			c.SaveSpace = "device"

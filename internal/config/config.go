@@ -28,17 +28,21 @@ type Config struct {
 	// server device "shared"), "device" = this device's own space (DeviceID), as before.
 	SaveSpace     string `json:"save_space,omitempty"`
 	AutoSyncSaves bool   `json:"auto_sync_saves"` // sync saves each time the bridge opens
-	UIPercent     int    `json:"ui_percent"`      // window size adjustment in %, 0 = automatic only
-	SharedSaves   bool   `json:"shared_saves"`    // true: all maps share the engine's save folder
-	IWADDir       string `json:"iwad_dir"`        // folder with the IWADs
-	Ports         []Port `json:"ports"`           // source ports (standalone mode and launcher settings)
-	Launch        Launch `json:"launch"`
-	DefaultIWAD   string `json:"default_iwad"`   // IWAD file name used when a map names none; empty = DOOM2.WAD
-	Engine        string `json:"engine"`         // engine name or id for new presets; empty = automatic
-	Listen        string `json:"listen"`         // local UI address
-	Section       string `json:"preset_section"` // separator title that owns bridge presets
-	Game          string `json:"game"`           // mode shown last: a game family, "doom" by default
-	Quake         Quake  `json:"quake"`          // Quake mode's own settings
+	// VerifyFiles makes every sync check installed maps and mods against the server (file
+	// hashes, unpacked files) and repair what differs. Off: a release already installed is
+	// trusted as long as its files are there.
+	VerifyFiles bool   `json:"verify_files,omitempty"`
+	UIPercent   int    `json:"ui_percent"`   // window size adjustment in %, 0 = automatic only
+	SharedSaves bool   `json:"shared_saves"` // true: all maps share the engine's save folder
+	IWADDir     string `json:"iwad_dir"`     // folder with the IWADs
+	Ports       []Port `json:"ports"`        // source ports (standalone mode and launcher settings)
+	Launch      Launch `json:"launch"`
+	DefaultIWAD string `json:"default_iwad"`   // IWAD file name used when a map names none; empty = DOOM2.WAD
+	Engine      string `json:"engine"`         // engine name or id for new presets; empty = automatic
+	Listen      string `json:"listen"`         // local UI address
+	Section     string `json:"preset_section"` // separator title that owns bridge presets
+	Game        string `json:"game"`           // mode shown last: a game family, "doom" by default
+	Quake       Quake  `json:"quake"`          // Quake mode's own settings
 	// Games holds the settings of the other games (quake2, halflife, build), by family id.
 	Games map[string]*Quake `json:"games,omitempty"`
 	// HiddenGames are games left out of the library (not owned, not wanted): not shown, not synced.

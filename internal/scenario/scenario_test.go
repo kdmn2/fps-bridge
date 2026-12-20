@@ -496,3 +496,53 @@ func TestOldServerWithoutBaseGames(t *testing.T) {
 	})
 	d.requireReady(t, d.syncAll(t))
 }
+
+// "Check installed files on every sync": off, a release already installed is trusted; on, a
+// damaged Build ZIP is downloaded again and a changed Quake mod file restored, while a file the
+// player added to the mod folder stays.
+func TestVerifyFilesRepairsInstalls(t *testing.T) {
+	srv := newServer(t, true)
+	d := newDevice(t, srv, nil)
+	d.requireReady(t, d.syncAll(t))
+	cfg := d.saved(t)
+
+	var duke []byte
+	for _, p := range catalog {
+		if p.id == "pkg_duke" {
+			duke = p.zip
+		}
+	}
+	zipPath := filepath.Join(cfg.LibraryDir, "releases", "rel_pkg_duke", "pkg_duke.zip")
+	mod := filepath.Join(cfg.For(config.GameQuake).BaseDir, "q1mod")
+	bsp, mine := filepath.Join(mod, "maps", "start.bsp"), filepath.Join(mod, "player.cfg")
+	if b, err := os.ReadFile(zipPath); err != nil || !bytes.Equal(b, duke) {
+		t.Fatalf("Build ZIP not where expected: %v", err)
+	}
+	damage := func() {
+		os.WriteFile(zipPath, bytes.Repeat([]byte{'x'}, len(duke)), 0o644)
+		os.WriteFile(bsp, []byte("BAD"), 0o644)
+		os.WriteFile(mine, []byte("mine"), 0o644)
+	}
+	damage()
+	d.syncAll(t)
+	if b, _ := os.ReadFile(zipPath); bytes.Equal(b, duke) {
+		t.Fatal("setting off: the Build ZIP was checked anyway")
+	}
+	if b, _ := os.ReadFile(bsp); string(b) != "BAD" {
+		t.Fatal("setting off: the Quake mod was installed again")
+	}
+
+	if err := d.c.Update(func(c *config.Config) { c.VerifyFiles = true }); err != nil {
+		t.Fatal(err)
+	}
+	d.requireReady(t, d.syncAll(t))
+	if b, _ := os.ReadFile(zipPath); !bytes.Equal(b, duke) {
+		t.Error("setting on: the damaged Build ZIP was not downloaded again")
+	}
+	if b, _ := os.ReadFile(bsp); string(b) != "MAP" {
+		t.Errorf("setting on: Quake map is %q, want the release's", b)
+	}
+	if b, _ := os.ReadFile(mine); string(b) != "mine" {
+		t.Error("setting on: the player's own file in the mod folder was not kept")
+	}
+}

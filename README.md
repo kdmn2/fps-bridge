@@ -246,6 +246,13 @@ port. They are rebuilt at every sync. Close couch-doom first; it rewrites its se
 Unticking a collection removes its presets on the next sync; downloaded files are removed only
 if you tick "also delete downloaded files".
 
+A release already installed is not checked again by default: Doom files are re-hashed on every
+sync, but a Build package or Quake-family mod whose release has not changed is trusted while its
+files are there. **Settings → Server and tokens → "Check installed files on every sync"** (off by
+default) hashes the Build ZIPs and downloads again whatever differs, installs Quake, Quake II and
+Half-Life mods again from their checked ZIPs (files you added to the mod folder are kept), and
+checks unpacked Doom WADs by CRC as well as size. Slower, most of all with big Quake mods.
+
 ## Layout
 
 `internal/bmm` API client, `internal/fetch` verified downloads, `internal/runner` options.json

@@ -447,7 +447,7 @@ func install(ctx context.Context, d Deps, doc *runner.Doc, engine string, pl *pl
 		loads := []string{p}
 		if strings.EqualFold(filepath.Ext(p), ".zip") {
 			// A zip that only wraps WADs cannot be loaded by the engine as it is.
-			files, skipped, wrapped, err := unpack.Wrapped(p, filepath.Join(dir, "unpacked"))
+			files, skipped, wrapped, err := unpack.WrappedVerify(p, filepath.Join(dir, "unpacked"), d.Cfg.VerifyFiles)
 			if err != nil {
 				return state.Package{}, err
 			}

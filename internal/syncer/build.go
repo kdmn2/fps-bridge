@@ -67,7 +67,9 @@ func SyncBuild(ctx context.Context, d Deps, selected []string) (*Result, error) 
 			res.Skipped++
 			continue
 		}
-		if prior, ok := d.State.Build[id]; ok && prior.ReleaseID == releaseID && allExist(prior.Groups) {
+		// Same release, ZIPs present: trusted, unless the files are to be checked (VerifyFiles),
+		// when the install below hashes each ZIP and downloads again what differs.
+		if prior, ok := d.State.Build[id]; ok && !d.Cfg.VerifyFiles && prior.ReleaseID == releaseID && allExist(prior.Groups) {
 			newPkgs[id] = prior
 			res.Synced++
 			continue

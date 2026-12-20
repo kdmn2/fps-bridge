@@ -230,7 +230,8 @@ function renderSettings() {
     h = `<h3>Server and tokens</h3>` + field('server_url', 'Server URL', c.server_url) +
       field('token', 'API token', '', c.token_set ? '(saved; leave blank to keep)' : '', 'password') +
       field('saves_token', 'Saves token', '', c.saves_token_set ? '(saved; leave blank to keep)' : '(from the server’s API page)', 'password') +
-      field('device_id', 'This device’s name on the server', c.device_id) + field('library_dir', 'Download folder', c.library_dir);
+      field('device_id', 'This device’s name on the server', c.device_id) + field('library_dir', 'Download folder', c.library_dir) +
+      check('verify_files', 'Check installed files on every sync', c.verify_files, 're-downloads or re-unpacks whatever differs from the manager; slower, most of all with big Quake mods');
   } else if (section === 'saves') {
     h = `<h3>Saves</h3>` + check('auto_sync_saves', 'Sync saves automatically when FPS Bridge opens', c.auto_sync_saves) +
       check('device_saves', 'Keep this device’s saves apart', c.device_saves, 'off: every device shares one save space');
@@ -264,7 +265,7 @@ function collect() {
   const v = id => $(id) ? $(id).value : undefined, b = id => $(id) ? String($(id).checked) : undefined;
   const body = {};
   for (const k of ['server_url', 'token', 'saves_token', 'device_id', 'library_dir', 'engine', 'default_iwad', 'iwad_dir', 'options_path', 'couchdoom_state_dir']) if (v(k) !== undefined) body[k] = v(k);
-  for (const k of ['auto_sync_saves', 'device_saves']) if (b(k) !== undefined) body[k] = b(k);
+  for (const k of ['auto_sync_saves', 'device_saves', 'verify_files']) if (b(k) !== undefined) body[k] = b(k);
   const g = st.games.find(x => x.id === section);
   if (g) {
     if ($('shown')) body.hidden_games = st.games.filter(x => x.id === g.id ? !$('shown').checked : !x.shown).map(x => x.id).join(',');

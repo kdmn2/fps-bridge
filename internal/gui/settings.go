@@ -379,6 +379,8 @@ func (u *ui) sectionRows() []setRow {
 			u.rowEditor(fl(9), u.fields[9].hint, f(9)),
 			u.rowEditor(fl(3), "", f(3)),
 			u.rowEditor(fl(10), u.fields[10].hint, f(10)),
+			u.rowToggle("t:verify", &u.verifyFiles.Value, "Check installed files on every sync",
+				"re-downloads or re-unpacks whatever differs from the manager; slower, most of all with big Quake mods"),
 		}
 	case "saves":
 		return []setRow{

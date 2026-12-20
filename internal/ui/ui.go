@@ -99,6 +99,7 @@ func (s *Server) getState(w http.ResponseWriter, r *http.Request) {
 			"couchdoom_state_dir": cfg.CouchDoomStateDir,
 			"iwad_dir":            cfg.IWADDir,
 			"auto_sync_saves":     cfg.AutoSyncSaves,
+			"verify_files":        cfg.VerifyFiles,
 			"device_saves":        cfg.SaveSpace == "device",
 			"quake_basedir":       cfg.Quake.BaseDir,
 			"quake_port":          cfg.Quake.Port,
@@ -337,6 +338,9 @@ func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		if v := raw["auto_sync_saves"]; v != nil {
 			c.AutoSyncSaves = *v == "true"
+		}
+		if v := raw["verify_files"]; v != nil {
+			c.VerifyFiles = *v == "true"
 		}
 		if v := raw["device_saves"]; v != nil {
 			c.SaveSpace = ""
