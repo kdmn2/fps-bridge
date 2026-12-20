@@ -179,11 +179,30 @@ func (x *BaseGames) FindIn(id, title, folder, ident string, trusted []string) (B
 				return BaseGame{ID: id, Folder: f}, nil
 			}
 		}
-		return BaseGame{}, fmt.Errorf("needs %s, but no %s in %s matches it (copy the game there, or mark it as not sold commercially on the server's game page and store its files there)", name, ident, x.BaseDir)
+		return BaseGame{}, x.mismatch(name, folder, ident)
 	}
 	dir := findCI(x.BaseDir, folder)
 	if dir == "" || findCI(dir, ident) == "" {
 		return BaseGame{}, fmt.Errorf("needs %s, but %s has no %s", name, filepath.Join(x.BaseDir, folder), ident)
 	}
 	return BaseGame{ID: id, Folder: filepath.Base(dir)}, nil
+}
+
+// mismatch explains why no trusted hash matched: the usual folder holds another version of the
+// identifying file (its hash, ready to add on the server), or the game is not there at all.
+func (x *BaseGames) mismatch(name, folder, ident string) error {
+	if dir := findCI(x.BaseDir, folder); dir != "" {
+		if p := findCI(dir, ident); p != "" {
+			for sum, f := range x.bySum {
+				if f == filepath.Base(dir) {
+					return fmt.Errorf("needs %s, but the %s in %s is a version the server does not list "+
+						"(SHA-256 %s): add that hash as trusted on the server's %s page, or set the game folder "+
+						"to an install that matches", name, filepath.Base(p), dir, sum, name)
+				}
+			}
+		}
+	}
+	return fmt.Errorf("needs %s, but %s has no %s (copy the game there, or, if it is not sold "+
+		"commercially, store its files on the server's %s page)", name, x.BaseDir,
+		filepath.Join(folder, ident), name)
 }

@@ -72,8 +72,14 @@ func TestBaseGames(t *testing.T) {
 	if g, err := x.Find("quake", "Quake", []string{hash("QUAKE")}); err != nil || g.Folder != "id1" || g.Flag() != "" {
 		t.Fatalf("%+v %v", g, err)
 	}
-	if _, err := x.Find("rogue", "Dissolution of Eternity", []string{hash("DOE")}); err == nil {
-		t.Fatal("found a missing base game")
+	if _, err := x.Find("rogue", "Dissolution of Eternity", []string{hash("DOE")}); err == nil ||
+		!strings.Contains(err.Error(), "has no rogue/pak0.pak") {
+		t.Fatalf("missing base game: %v", err)
+	}
+	// Another version of the file: the warning gives its hash to add on the server.
+	_, err := x.Find("quake", "Quake", []string{hash("REMASTER")})
+	if err == nil || !strings.Contains(err.Error(), hash("QUAKE")) || !strings.Contains(err.Error(), "the pak0.pak in "+filepath.Join(base, "id1")) {
+		t.Fatalf("other version: %v", err)
 	}
 	// No trusted hashes: the slug's folder only needs a pak0.pak.
 	if g, err := x.Find("quake", "", nil); err != nil || g.Folder != "id1" {
