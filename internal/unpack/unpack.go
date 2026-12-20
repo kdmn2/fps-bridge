@@ -1,6 +1,9 @@
 // Package unpack extracts game files from a zip that only wraps them, such as the zips
-// found on idgames. A real resource archive (a zip with no WAD/PK3 members) is left alone,
-// because engines load those directly.
+// found on idgames. A real resource archive is left alone, because engines load those
+// directly: a zip with no WAD/PK3 members, or one laid out as a PK3 at its top (a namespace
+// folder other than maps/, or a root lump such as DECORATE or MAPINFO), whose WADs the
+// ZDoom family loads from inside it. The server mirrors this rule (boomer-map-manager
+// internal/pk3 DeviceLoad) to tell admins what a device will load.
 package unpack
 
 import (
@@ -30,6 +33,53 @@ func isPatch(name string) bool {
 	return e == ".deh" || e == ".bex"
 }
 
+// namespaceFolders are top-level PK3 folders the ZDoom family reads; maps/ is left out, since
+// a zip holding only maps/*.wad is unpacked, which every port can use.
+var namespaceFolders = map[string]bool{
+	"acs": true, "colormaps": true, "filter": true, "flats": true, "graphics": true,
+	"hires": true, "models": true, "music": true, "patches": true, "skins": true,
+	"sounds": true, "sprites": true, "textures": true, "voxels": true,
+}
+
+// rootLumps are lump names that mark PK3 content when a file of that name (any extension)
+// sits at the top of the zip.
+var rootLumps = map[string]bool{
+	"zscript": true, "decorate": true, "mapinfo": true, "zmapinfo": true, "umapinfo": true,
+	"gameinfo": true, "sndinfo": true, "sndseq": true, "animdefs": true, "textures": true,
+	"gldefs": true, "keyconf": true, "menudef": true, "language": true, "lockdefs": true,
+	"cvarinfo": true, "decaldef": true, "modeldef": true, "voxeldef": true, "fontdefs": true,
+	"palvers": true, "playpal": true, "colormap": true, "dmxgus": true, "genmidi": true,
+	"pnames": true, "texture1": true, "texture2": true, "animated": true, "switches": true,
+	"complvl": true, "dehacked": true, "x11r6rgb": true, "loadacs": true, "s_skin": true,
+	"terrain": true, "reverbs": true, "skyboxes": true, "teaminfo": true, "sbarinfo": true,
+	"conversat": true,
+}
+
+func junk(name string) bool {
+	b := strings.ToLower(path.Base(name))
+	return strings.HasPrefix(name, "__MACOSX/") || b == ".ds_store" || b == "thumbs.db" || strings.HasPrefix(b, "._")
+}
+
+// pk3Shaped reports a zip laid out as a PK3 at its top, which engines load as it is.
+func pk3Shaped(files []*zip.File) bool {
+	for _, f := range files {
+		if junk(f.Name) {
+			continue
+		}
+		first, _, found := strings.Cut(f.Name, "/")
+		if found {
+			if namespaceFolders[strings.ToLower(first)] {
+				return true
+			}
+			continue
+		}
+		if rootLumps[stem(first)] {
+			return true
+		}
+	}
+	return false
+}
+
 func stem(name string) string {
 	b := strings.ToLower(path.Base(name))
 	return strings.TrimSuffix(b, path.Ext(b))
@@ -45,10 +95,13 @@ func Wrapped(zipPath, destDir string) (loads []string, skipped []string, wrapped
 		return nil, nil, false, nil // not a readable zip: let the engine decide
 	}
 	defer zr.Close()
+	if pk3Shaped(zr.File) {
+		return nil, nil, false, nil // a PK3 in all but name: the engine loads it whole
+	}
 
 	var main *zip.File
 	for _, f := range zr.File {
-		if f.FileInfo().IsDir() || strings.HasPrefix(f.Name, "__MACOSX/") || !isGame(f.Name) {
+		if f.FileInfo().IsDir() || junk(f.Name) || !isGame(f.Name) {
 			continue
 		}
 		if main == nil || f.UncompressedSize64 > main.UncompressedSize64 {
@@ -61,7 +114,7 @@ func Wrapped(zipPath, destDir string) (loads []string, skipped []string, wrapped
 	want := []*zip.File{main}
 	for _, f := range zr.File {
 		switch {
-		case f == main || f.FileInfo().IsDir() || strings.HasPrefix(f.Name, "__MACOSX/"):
+		case f == main || f.FileInfo().IsDir() || junk(f.Name):
 		case isPatch(f.Name) && stem(f.Name) == stem(main.Name):
 			want = append(want, f)
 		case isGame(f.Name):

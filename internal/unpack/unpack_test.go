@@ -62,3 +62,21 @@ func TestMemberNameCannotEscape(t *testing.T) {
 		t.Fatalf("loads=%v err=%v", loads, err)
 	}
 }
+
+// Annie: PK3 content at the top beside the WADs it needs; the engine loads the zip whole.
+func TestPK3ShapedZipWithWadsLeftAlone(t *testing.T) {
+	z := makeZip(t, map[string]string{"DECORATE.TXT": "x", "ANIMDEFS.txt": "a", "sounds/a.ogg": "o",
+		"Monster.wad": "PWADPWADPWAD", "Other.wad": "PWAD"})
+	if _, _, ok, err := Wrapped(z, t.TempDir()); ok || err != nil {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+}
+
+// A zip with only maps/*.wad is still unpacked, so Boom-family ports can load the WAD.
+func TestMapsFolderOfWadsIsUnpacked(t *testing.T) {
+	z := makeZip(t, map[string]string{"maps/MAP01.wad": "PWADPWAD", "readme.txt": "r"})
+	loads, _, ok, err := Wrapped(z, t.TempDir())
+	if !ok || err != nil || len(loads) != 1 || filepath.Base(loads[0]) != "MAP01.wad" {
+		t.Fatalf("loads=%v ok=%v err=%v", loads, ok, err)
+	}
+}
