@@ -216,9 +216,28 @@ func (c *Controller) Start(selected []string, deleteFiles bool) error {
 			if err != nil {
 				j.Error = err.Error()
 			}
+			j.Log = append(j.Log, finishLine(res, err))
 		})
 	}()
 	return nil
+}
+
+// finishLine is the last line of a sync's log, so the log never ends on a step that only looks
+// unfinished (a sync with nothing new to fetch logs little else).
+func finishLine(res *syncer.Result, err error) string {
+	var synced, skipped int
+	if res != nil {
+		synced, skipped = res.Synced, res.Skipped
+	}
+	switch {
+	case errors.Is(err, context.Canceled):
+		return fmt.Sprintf("Cancelled after %d synced, %d skipped.", synced, skipped)
+	case err != nil:
+		return "Stopped: " + err.Error()
+	case skipped == 0:
+		return fmt.Sprintf("Done: %d synced, all up to date.", synced)
+	}
+	return fmt.Sprintf("Done: %d synced, %d skipped (see the warnings above).", synced, skipped)
 }
 
 // SaveDevices lists the devices that have saves on the server.

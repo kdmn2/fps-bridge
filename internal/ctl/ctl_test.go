@@ -1,11 +1,14 @@
 package ctl
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"fps-bridge/internal/bmm"
 	"fps-bridge/internal/config"
+	"fps-bridge/internal/syncer"
 )
 
 func TestFilterCollections(t *testing.T) {
@@ -67,5 +70,22 @@ func TestCollectionsWithServerFamily(t *testing.T) {
 	}
 	if got := strings.Join(lib, " "); got != "dfav" {
 		t.Fatal("doom only:", got)
+	}
+}
+
+func TestFinishLine(t *testing.T) {
+	for _, c := range []struct {
+		res  *syncer.Result
+		err  error
+		want string
+	}{
+		{&syncer.Result{Synced: 14}, nil, "Done: 14 synced, all up to date."},
+		{&syncer.Result{Synced: 3, Skipped: 1}, nil, "Done: 3 synced, 1 skipped (see the warnings above)."},
+		{&syncer.Result{Synced: 2}, context.Canceled, "Cancelled after 2 synced, 0 skipped."},
+		{nil, errors.New("server unreachable"), "Stopped: server unreachable"},
+	} {
+		if got := finishLine(c.res, c.err); got != c.want {
+			t.Errorf("finishLine(%+v, %v) = %q, want %q", c.res, c.err, got, c.want)
+		}
 	}
 }
