@@ -144,6 +144,21 @@ where couch-doom is (`~/Apps`, `~/Applications`, `~/Games`, `~/Documents`, `~/Do
    game wrote there (saves, `config.cfg`, screenshots).
 5. A gamedir that exists without the marker is never touched (the package is skipped with a warning), and
    nothing is ever unpacked into `id1`, `hipnotic` or `rogue`.
+6. **Map add-ons share their mod's folder.** A package whose only dependency is a mod with a folder of its own
+   (a map made for Arcane Dimensions) and whose own files are maps only (`maps/*.bsp`, `.lit`, `.ent`, `.vis`;
+   readmes and pictures are left out) goes into that mod's folder (`ad/maps/`) instead of a folder holding a
+   copy of the mod. Play starts it with `-game ad +map <its map>` (the server's start map, else its only map).
+   - The mod is installed as a package of its own, at the release the add-on was made for, and is pulled in
+     ("needed by …" in the log) when it is not ticked itself. A ticked mod at another release sends the add-on
+     into a folder of its own, as before.
+   - Each add-on has its own marker there, `.fps-bridge-addon-<package>.json`, listing its files; the mod's
+     marker stays as it is. An add-on never replaces a file it did not install: a map named like one of the
+     mod's, another add-on's or the player's files sends it into a folder of its own instead.
+   - Updating the mod keeps the add-ons' maps. Removing an add-on deletes only its files; the mod goes after
+     its add-ons, and only when nothing ticked still needs it.
+   - The add-on shares the mod's saves: they sync as the mod's.
+   - A package installed earlier in a folder of its own moves into the mod's folder on the next sync; the old
+     folder goes, except what the game wrote there.
 
 Unticking a collection keeps its mods installed unless "also remove mods no longer selected" is ticked; then
 the installed files and the downloads go, while saves and configs stay in the folder. No couch-doom presets are

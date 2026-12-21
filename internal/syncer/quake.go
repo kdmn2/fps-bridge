@@ -21,6 +21,8 @@ type quakePlan struct {
 	manifest *bmm.Manifest
 	gamedir  *bmm.QuakeInfo
 	base     quake.BaseGame
+	addon    *addonPlan // maps going into the folder of the mod they need; nil = a folder of its own
+	pulledBy []string   // titles of the add-ons that need this package (not chosen itself)
 }
 
 // SyncQuake installs the selected collections' Quake packages, each as a gamedir of the Quake
@@ -99,13 +101,37 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 			warn("%v", err)
 			continue
 		}
-		g := strings.ToLower(pl.gamedir.Gamedir)
-		if other, clash := gamedirOwner[g]; clash {
-			warn("%s: gamedir %s is already used by %s, skipped", pl.pkg.Title, pl.gamedir.Gamedir, other)
+		pl.addon = findAddon(ctx, d, pl)
+		if pl.addon == nil {
+			g := strings.ToLower(pl.gamedir.Gamedir)
+			if other, clash := gamedirOwner[g]; clash {
+				warn("%s: gamedir %s is already used by %s, skipped", pl.pkg.Title, pl.gamedir.Gamedir, other)
+				continue
+			}
+			gamedirOwner[g] = pl.pkg.Title
+		}
+		plans[id] = pl
+	}
+	// Add-ons need their mod installed at the release they were made for: a chosen mod at
+	// another release sends the add-on into a folder of its own; a mod not chosen is pulled in.
+	pulled := pullInBases(ctx, d, game, bases, plans, gamedirOwner)
+	var first, later []string // mods (and what failed) first, then the add-ons that go into them
+	for _, id := range quakeIDs {
+		if pl := plans[id]; pl != nil && pl.addon != nil {
+			later = append(later, id)
+		} else {
+			first = append(first, id)
+		}
+	}
+	quakeIDs = append(append(first, pulled...), later...)
+	for _, id := range quakeIDs {
+		pl := plans[id]
+		if pl == nil {
 			continue
 		}
-		gamedirOwner[g] = pl.pkg.Title
-		plans[id] = pl
+		if pl.addon != nil {
+			continue // its own files were downloaded while planning; the mod's come with the mod
+		}
 		for _, e := range pl.manifest.LoadOrder {
 			if !counted[e.FileID] {
 				counted[e.FileID] = true
@@ -131,7 +157,7 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 		}
 		// With VerifyFiles the mod is installed again from its hash-checked ZIPs, which replaces
 		// every file the bridge put there and keeps the player's own.
-		if hadPrior && !d.Cfg.VerifyFiles && quakeUpToDate(prior, basedir, pl) {
+		if hadPrior && !d.Cfg.VerifyFiles && ((prior.AddonOf == "" && quakeUpToDate(prior, basedir, pl) && (pl.addon == nil || addonStaysApart(basedir, pl))) || addonUpToDate(prior, basedir, pl)) {
 			// Same release in the same place, nothing deleted: unpacking a big mod
 			// again on every sync would only cost time.
 			newPkgs[id] = prior
@@ -139,8 +165,23 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 			d.logf("%s: up to date", pl.pkg.Title)
 			continue
 		}
-		d.logf("Syncing %s", pl.pkg.Title)
-		qp, err := installQuake(ctx, d, game, basedir, pl)
+		if len(pl.pulledBy) > 0 {
+			d.logf("Syncing %s (needed by %s)", pl.pkg.Title, strings.Join(pl.pulledBy, ", "))
+		} else {
+			d.logf("Syncing %s", pl.pkg.Title)
+		}
+		var qp state.QuakePackage
+		var err error
+		if pl.addon != nil {
+			qp, err = installAddon(ctx, d, game, basedir, pl)
+			if errors.Is(err, quakeinstall.ErrAddonClash) || errors.Is(err, errBaseNotInstalled) {
+				d.logf("%s: %v; it gets a folder of its own", pl.pkg.Title, err)
+				pl.addon = nil
+				qp, err = installQuake(ctx, d, game, basedir, pl)
+			}
+		} else {
+			qp, err = installQuake(ctx, d, game, basedir, pl)
+		}
 		if err != nil {
 			warn("%s: %v", pl.pkg.Title, err)
 			if hadPrior {
@@ -149,12 +190,16 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 			res.Skipped++
 			continue
 		}
-		if hadPrior && (prior.BaseDir != qp.BaseDir || prior.Gamedir != qp.Gamedir) {
+		if hadPrior && (prior.BaseDir != qp.BaseDir || prior.Gamedir != qp.Gamedir || prior.AddonOf != qp.AddonOf) {
 			removeQuakeInstall(d, id, prior, warn)
 		}
 		newPkgs[id] = qp
 		res.Synced++
-		d.logf("%s: installed %d file(s) into %s", pl.pkg.Title, len(qp.Files), filepath.Join(basedir, qp.Gamedir))
+		if qp.AddonOf != "" {
+			d.logf("%s: installed %d map file(s) into %s, beside the mod it needs", pl.pkg.Title, len(qp.Files), filepath.Join(basedir, qp.Gamedir))
+		} else {
+			d.logf("%s: installed %d file(s) into %s", pl.pkg.Title, len(qp.Files), filepath.Join(basedir, qp.Gamedir))
+		}
 		if ctx.Err() != nil {
 			break
 		}
@@ -177,7 +222,14 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 			gone = append(gone, id)
 		}
 	}
-	sort.Strings(gone)
+	// Add-ons first, so a mod leaves its folder only after the maps installed into it.
+	sort.Slice(gone, func(i, j int) bool {
+		ai, aj := mine[gone[i]].AddonOf != "", mine[gone[j]].AddonOf != ""
+		if ai != aj {
+			return ai
+		}
+		return gone[i] < gone[j]
+	})
 	for _, id := range gone {
 		p := mine[id]
 		if !d.DeleteFiles {
@@ -227,6 +279,14 @@ func removeQuakeInstall(d Deps, id string, p state.QuakePackage, warn func(strin
 	if p.BaseDir == "" || p.Gamedir == "" {
 		return
 	}
+	if p.AddonOf != "" {
+		if err := quakeinstall.RemoveAddon(p.BaseDir, p.Gamedir, id); err != nil {
+			warn("%s: not removed: %v", p.Title, err)
+			return
+		}
+		d.logf("Removed %s from %s", p.Title, filepath.Join(p.BaseDir, p.Gamedir))
+		return
+	}
 	kept, err := quakeinstall.Remove(p.BaseDir, p.Gamedir, id)
 	switch {
 	case err != nil:
@@ -239,6 +299,11 @@ func removeQuakeInstall(d Deps, id string, p state.QuakePackage, warn func(strin
 }
 
 func resolveQuake(ctx context.Context, d Deps, game string, bases *quake.BaseGames, packageID string) (*quakePlan, error) {
+	return resolveQuakeAt(ctx, d, game, bases, packageID, "")
+}
+
+// resolveQuakeAt is resolveQuake for an exact release ("" = the package's latest).
+func resolveQuakeAt(ctx context.Context, d Deps, game string, bases *quake.BaseGames, packageID, releaseID string) (*quakePlan, error) {
 	pkg, err := d.Client.Package(ctx, packageID)
 	if err != nil {
 		return nil, fmt.Errorf("package %s: %w", packageID, err)
@@ -246,9 +311,10 @@ func resolveQuake(ctx context.Context, d Deps, game string, bases *quake.BaseGam
 	if bmm.GameFamily(pkg.Family) != game {
 		return nil, errOtherFamily
 	}
-	releaseID, err := latestRelease(d, pkg)
-	if err != nil {
-		return nil, err
+	if releaseID == "" {
+		if releaseID, err = latestRelease(d, pkg); err != nil {
+			return nil, err
+		}
 	}
 	m, err := d.Client.Manifest(ctx, releaseID)
 	if err != nil {

@@ -396,6 +396,7 @@ type Taxonomy struct {
 // Release is the part of a release's detail the bridge shows to the player.
 type Release struct {
 	ReleaseID string `json:"releaseId"`
+	PackageID string `json:"packageId"`
 	Version   string `json:"version"`
 	Notes     string `json:"notes"`
 }

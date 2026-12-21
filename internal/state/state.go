@@ -29,15 +29,18 @@ type SaveBase struct {
 // QuakePackage is one package of a gamedir game (Quake, Quake II, Half-Life) installed as a
 // gamedir in that game's base folder.
 type QuakePackage struct {
-	Game      string   `json:"game,omitempty"` // family: "" or "quake", "quake2", "halflife"
-	Title     string   `json:"title"`
-	ReleaseID string   `json:"release_id"`
-	BaseDir   string   `json:"basedir"`             // Quake base folder it was installed into
-	Gamedir   string   `json:"gamedir"`             // folder below BaseDir
-	BaseGame  string   `json:"base_game,omitempty"` // base game slug: quake, hipnotic, rogue
-	StartMap  string   `json:"start_map,omitempty"`
-	Files     []string `json:"files"` // installed files, slash-separated, relative to the gamedir
-	Dirs      []string `json:"dirs"`  // download cache folders used by this package
+	Game      string `json:"game,omitempty"` // family: "" or "quake", "quake2", "halflife"
+	Title     string `json:"title"`
+	ReleaseID string `json:"release_id"`
+	BaseDir   string `json:"basedir"`             // Quake base folder it was installed into
+	Gamedir   string `json:"gamedir"`             // folder below BaseDir
+	BaseGame  string `json:"base_game,omitempty"` // base game slug: quake, hipnotic, rogue
+	StartMap  string `json:"start_map,omitempty"`
+	// AddonOf is, for maps installed into the folder of the mod they need (Gamedir is that mod's
+	// folder), that mod's package id; "" for a package with a folder of its own.
+	AddonOf string   `json:"addon_of,omitempty"`
+	Files   []string `json:"files"` // installed files, slash-separated, relative to the gamedir
+	Dirs    []string `json:"dirs"`  // download cache folders used by this package
 }
 
 type State struct {

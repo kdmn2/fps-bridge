@@ -183,7 +183,7 @@ func buildSaveTargets(cfg *config.Config, st *state.State, home string) []target
 func gameDirSaveTargets(cfg *config.Config, st *state.State, game, home string) []target {
 	var ids []string
 	for id, p := range st.Quake {
-		if p.GameOf() == game {
+		if p.GameOf() == game && p.AddonOf == "" { // add-ons: saves sync with their mod's
 			ids = append(ids, id)
 		}
 	}
@@ -292,7 +292,8 @@ func quakeTargets(cfg *config.Config, st *state.State, home string) []target {
 	}
 	var ids []string
 	for id, p := range st.Quake {
-		if p.GameOf() == config.GameQuake {
+		// An add-on shares its mod's folder, and so its saves: they sync with the mod's.
+		if p.GameOf() == config.GameQuake && p.AddonOf == "" {
 			ids = append(ids, id)
 		}
 	}

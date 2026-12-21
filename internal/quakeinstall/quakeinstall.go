@@ -307,7 +307,7 @@ func extractZip(s Source, stage string, budget *int64, installed map[string]stri
 			rel = name[len(root)+1:]
 		}
 		rel = path.Clean(rel)
-		if rel == "." || rel == "" || isMarker(rel) {
+		if rel == "." || rel == "" || isMarker(rel) || isAddonMarker(rel) {
 			continue
 		}
 		if s.InstallDir != "" {
