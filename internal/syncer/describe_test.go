@@ -26,3 +26,10 @@ func TestDescribeAddsFacts(t *testing.T) {
 		t.Errorf("plain = %q", plain.Description)
 	}
 }
+
+func TestDescribePrefersThePackageVersion(t *testing.T) {
+	e := describe(&bmm.Package{Title: "T", Version: "2.0"}, &bmm.Release{Version: "1.0 (3)"}, &bmm.Taxonomy{})
+	if !strings.Contains(e.Description, "Version: 2.0") || strings.Contains(e.Description, "1.0 (3)") {
+		t.Errorf("description = %q", e.Description)
+	}
+}

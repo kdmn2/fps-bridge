@@ -123,6 +123,9 @@ type Package struct {
 	// BaseGame is the base game the latest release needs (its manifest's iwad.gameId: quake,
 	// q2xatrix, duke3d, doom2, ...); empty from older servers or when it names none.
 	BaseGame string `json:"baseGame,omitempty"`
+	// Version is the package's version as the server's admin sets it ("1.0" unless changed);
+	// empty from older servers, which only have release versions.
+	Version  string `json:"version,omitempty"`
 	Releases []struct {
 		ReleaseID string `json:"releaseId"`
 		Version   string `json:"version"`

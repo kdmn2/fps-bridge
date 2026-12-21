@@ -550,7 +550,9 @@ func describe(p *bmm.Package, rel *bmm.Release, tax *bmm.Taxonomy) couchdoom.Ent
 	if po := names(p.Ports, tax.Ports); len(po) > 0 {
 		facts = append(facts, "Ports: "+strings.Join(po, ", "))
 	}
-	if rel != nil && strings.TrimSpace(rel.Version) != "" {
+	if v := strings.TrimSpace(p.Version); v != "" {
+		facts = append(facts, "Version: "+v)
+	} else if rel != nil && strings.TrimSpace(rel.Version) != "" {
 		facts = append(facts, "Version: "+strings.TrimSpace(rel.Version))
 	}
 	desc := strings.TrimSpace(p.Description)
