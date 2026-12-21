@@ -3,6 +3,8 @@ package ctl
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -87,5 +89,23 @@ func TestFinishLine(t *testing.T) {
 		if got := finishLine(c.res, c.err); got != c.want {
 			t.Errorf("finishLine(%+v, %v) = %q, want %q", c.res, c.err, got, c.want)
 		}
+	}
+}
+
+func TestIsGameBaseDir(t *testing.T) {
+	dir := t.TempDir()
+	c := &Controller{}
+	if c.IsGameBaseDir(config.GameQuake, dir) {
+		t.Fatal("empty folder taken for Quake")
+	}
+	p := filepath.Join(dir, "Id1", "PAK0.PAK")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("PACK"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !c.IsGameBaseDir(config.GameQuake, dir) || c.IsGameBaseDir(config.GameQuake2, dir) || c.IsGameBaseDir(config.GameBuild, dir) {
+		t.Fatal("wrong answer for a Quake folder")
 	}
 }

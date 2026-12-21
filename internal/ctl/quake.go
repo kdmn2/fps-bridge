@@ -251,6 +251,19 @@ func (c *Controller) AddGamePort(game, path string) error {
 // QuakeBaseDirs lists the Quake base folders found on this device, the configured one first.
 func (c *Controller) QuakeBaseDirs() []string { return c.GameBaseDirs(config.GameQuake) }
 
+// IsGameBaseDir reports whether dir (~ allowed) holds the gamedir game: its base folder with the
+// identifying file (id1/pak0.pak for Quake).
+func (c *Controller) IsGameBaseDir(game, dir string) bool {
+	spec := quake.SpecFor(game)
+	if spec == nil {
+		return false
+	}
+	if dir == "~" || strings.HasPrefix(dir, "~/") {
+		dir = filepath.Join(fsutil.Home(), strings.TrimPrefix(dir, "~"))
+	}
+	return spec.IsBaseDir(dir)
+}
+
 // GameBaseDirs lists a gamedir game's base folders found on this device, the configured one
 // first.
 func (c *Controller) GameBaseDirs(game string) []string {

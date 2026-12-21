@@ -553,7 +553,8 @@ func (u *ui) handle(gtx layout.Context) {
 		u.delFiles.Value = !u.delFiles.Value
 	}
 	for u.saveBtn.Clicked(gtx) {
-		if err := u.saveSettings(); err != nil {
+		// saveAll: every section, the games' folders, ports and switches included.
+		if err := u.saveAll(); err != nil {
 			u.setStatus = "Could not save: " + err.Error()
 		} else {
 			u.setStatus = "Saved"

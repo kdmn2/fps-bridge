@@ -193,13 +193,7 @@ func (u *ui) settingsView(gtx layout.Context) layout.Dimensions {
 		}),
 		layout.Rigid(layout.Spacer{Height: u.dp(10)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			for u.saveBtn.Clicked(gtx) {
-				if err := u.saveAll(); err != nil {
-					u.setStatus = "Could not save: " + err.Error()
-				} else {
-					u.setStatus = "Saved"
-				}
-			}
+			// The Save button is handled in handle (gui.go), before this layout runs.
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return u.zbutton(gtx, zSetFoot, 0, &u.saveBtn, "Save", true, true)
@@ -448,6 +442,20 @@ func (u *ui) gameDirRows(g string) []setRow {
 	rows := []setRow{u.rowLabel(title, u.theme.heading, 21), u.showRow(g),
 		u.rowLabel("Game folder: the one holding "+folder+". Mods are installed beside it, one folder each.", muted, 14)}
 	cur := strings.TrimSpace(gs.baseDir.Text())
+	typed := cur != ""
+	for _, d := range gs.baseDirs {
+		if d == cur {
+			typed = false
+		}
+	}
+	if typed {
+		// A typed path is the choice too: shown ticked, with what is in it.
+		sub := "typed; press Save to use it"
+		if !u.c.IsGameBaseDir(g, cur) {
+			sub = "no " + folder + " here yet: press Save to use it; base files the server offers are put here"
+		}
+		rows = append(rows, u.rowChoice("bd:"+g+":typed", true, cur, sub, func() {}))
+	}
 	for _, d := range gs.baseDirs {
 		d := d
 		rows = append(rows, u.rowChoice("bd:"+g+":"+d, d == cur, d, "", func() { gs.baseDir.SetText(d) }))
