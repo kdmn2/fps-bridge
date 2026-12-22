@@ -514,3 +514,36 @@ func TestBaseGameSaves(t *testing.T) {
 		t.Fatalf("quake2 targets = %+v", ts)
 	}
 }
+
+// vkQuake2 cannot read the other Quake II ports' saves (nor they its): they never share a folder
+// in the scope, whichever ports a device has.
+func TestVkQuake2SavesAreApart(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", "")
+	gd := filepath.Join(home, "q2", "zer0")
+	os.MkdirAll(filepath.Join(gd, "save"), 0o755)
+	exe := func(name, body string) quake.Port {
+		p := filepath.Join(home, name)
+		os.WriteFile(p, []byte(body), 0o755)
+		return quake.Port{Name: name, Path: p}
+	}
+	vk, arch, yq := exe("vkquake2", "original"), exe("vkquake2-arch", "/vkQuake2/%s/save/"), exe("yquake2", "yamagi")
+	yqDir := filepath.Join(home, ".yq2", "zer0", "save")
+	for _, c := range []struct {
+		name  string
+		ports []quake.Port
+		want  []saveFolder
+	}{
+		{"original", []quake.Port{vk}, []saveFolder{{filepath.Join(gd, "save"), "vkquake2/"}}},
+		{"Arch", []quake.Port{arch}, []saveFolder{{filepath.Join(home, ".local/share/vkQuake2/zer0/save"), "vkquake2/"}}},
+		{"with Yamagi", []quake.Port{yq, vk}, []saveFolder{{filepath.Join(gd, "save"), "vkquake2/"}, {yqDir, "quake2/"}}},
+		{"Yamagi", []quake.Port{yq}, []saveFolder{{filepath.Join(gd, "save"), "quake2/"}}},
+	} {
+		cfg := &config.Config{}
+		cfg.Settings(config.GameQuake2).Ports = c.ports
+		got := gameDirSaveFolders(cfg, config.GameQuake2, home, gd, "zer0")
+		if len(got) != len(c.want) || got[0] != c.want[0] || got[len(got)-1] != c.want[len(c.want)-1] {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}

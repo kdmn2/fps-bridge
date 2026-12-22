@@ -94,11 +94,15 @@ keep working:
 ./fps-bridge sync --game quake                  # re-sync the Quake collections chosen last time
 ./fps-bridge saves --game quake                 # sync only Quake saves (plain "saves" syncs every game)
 ./fps-bridge play --game quake --mod ad         # sync Quake saves, run the port on gamedir "ad", wait, sync again
-./fps-bridge play --game quake2 --mod zaero     # Quake II (Yamagi Quake II, Q2PRO, KMQuake2)
+./fps-bridge play --game quake2 --mod zaero     # Quake II (Yamagi Quake II, Q2PRO, KMQuake2, vkQuake2)
 ./fps-bridge play --game halflife --mod they    # Half-Life (Steam, or Xash3D FWGS)
 ./fps-bridge play --game build --mod <package> [--map <map>]   # Build: the best port for the package's game
 #   without --map: the map the server names (layout.startMap), else the package's main map when clear, else the menu
 ```
+
+Quake II mods without a start map on the server start at the first level found in their own files.
+vkQuake2 runs with its own folder as `cddir` and gets `pakN.pak` links for a mod's oddly named paks
+(it reads pak0 to pak9 only); its saves are kept apart from the other ports', which cannot read them.
 
 ## Quake
 

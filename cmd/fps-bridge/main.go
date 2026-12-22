@@ -219,6 +219,10 @@ func playQuake(cfg *config.Config, game, mod, portID string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	if err := ctl.PrepareGamePlay(*cfg, st, game, mod, portID); err != nil {
+		fmt.Fprintln(os.Stderr, name+":", err)
+		return 1
+	}
 	fmt.Println("Starting", strings.Join(cmd.Args, " "))
 	return runBetweenSaves(cfg, name, cmd, game)
 }

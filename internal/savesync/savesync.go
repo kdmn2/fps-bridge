@@ -186,7 +186,8 @@ func buildSaveTargets(cfg *config.Config, st *state.State, home string) []target
 // gameDirSaveTargets maps the save folders of each installed Quake II or Half-Life package onto
 // its package scope (docs/GAMES.md): Quake II keeps saves in <user folder>/<gamedir>/save
 // (Yamagi ~/.yq2, Q2PRO ~/.q2pro) or <gamedir>/save, Half-Life in <gamedir>/SAVE. The whole save
-// tree is synced; the first folder that exists wins, so each package maps one folder.
+// tree is synced; the first folder that exists wins, so each package maps one folder. vkQuake2's
+// saves are kept apart (see gameDirSaveFolders).
 func gameDirSaveTargets(cfg *config.Config, st *state.State, game, home string) []target {
 	var ids []string
 	for id, p := range st.Quake {
@@ -205,7 +206,43 @@ func gameDirSaveTargets(cfg *config.Config, st *state.State, game, home string) 
 		if !fsutil.Exists(gd) {
 			continue
 		}
-		out = append(out, target{scope: "package/" + id, root: gameDirSaveFolder(game, home, gd, p.Gamedir), prefix: game + "/"})
+		for _, f := range gameDirSaveFolders(cfg, game, home, gd, p.Gamedir) {
+			out = append(out, target{scope: "package/" + id, root: f.root, prefix: f.prefix})
+		}
+	}
+	return out
+}
+
+type saveFolder struct{ root, prefix string }
+
+// gameDirSaveFolders are the save folders of the game folder gd (named gamedir) with their prefix
+// in the scope. The Quake II ports share "quake2/", except vkQuake2: the ports cannot read each
+// other's saves but name them alike (save0, ...), so sharing would overwrite one with the other.
+// Its saves go under "vkquake2/", and with only that port here nothing else is mapped.
+func gameDirSaveFolders(cfg *config.Config, game, home, gd, gamedir string) []saveFolder {
+	var out []saveFolder
+	others := true
+	taken := ""
+	if game == config.GameQuake2 {
+		ports := cfg.For(game).Ports
+		for i := range ports {
+			if ports[i].IsVkQuake2() && ports[i].Problem() == "" {
+				taken = quake.VkQuake2SaveDir(ports[i], home, gd, gamedir)
+				out = append(out, saveFolder{taken, "vkquake2/"})
+				others = false
+				break
+			}
+		}
+		for i := range ports {
+			others = others || !ports[i].IsVkQuake2() && ports[i].Problem() == ""
+		}
+	}
+	if others {
+		if root := gameDirSaveFolder(game, home, gd, gamedir); root != "" && root != taken {
+			out = append(out, saveFolder{root, game + "/"})
+		} else if root != "" {
+			out = append(out, saveFolder{filepath.Join(home, ".yq2", gamedir, "save"), game + "/"})
+		}
 	}
 	return out
 }
@@ -278,7 +315,9 @@ func baseGameSaveTargets(cfg *config.Config, game, home string) []target {
 		}
 		scope := "engine/" + game + "-" + strings.ToLower(folder)
 		if game != config.GameQuake {
-			out = append(out, target{scope: scope, root: gameDirSaveFolder(game, home, gd, folder), prefix: game + "/"})
+			for _, f := range gameDirSaveFolders(cfg, game, home, gd, folder) {
+				out = append(out, target{scope: scope, root: f.root, prefix: f.prefix})
+			}
 			continue
 		}
 		if len(ports) == 0 {

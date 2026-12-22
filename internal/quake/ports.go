@@ -62,20 +62,14 @@ func ScanPorts(home string, pathDirs, flatpakRoots []string) []Port {
 func (s *Spec) ScanPorts(home string, pathDirs, flatpakRoots []string) []Port {
 	found := map[string]Port{}
 	consider := func(p string) {
-		base := strings.ToLower(filepath.Base(p))
-		for _, kp := range s.ports {
-			if kp.File == nil {
-				continue
-			}
-			if _, dup := found[kp.Name]; dup || !kp.File.MatchString(base) {
-				continue
-			}
-			if !programExtOK(base) || runner.ProgramProblem(p) != "" {
-				continue
-			}
-			found[kp.Name] = Port{Name: kp.Name, Path: p}
+		name := s.portName(p)
+		if _, dup := found[name]; name == "" || dup {
 			return
 		}
+		if !programExtOK(strings.ToLower(filepath.Base(p))) || runner.ProgramProblem(p) != "" {
+			return
+		}
+		found[name] = Port{Name: name, Path: p}
 	}
 	for _, r := range homeRoots {
 		fsutil.Walk(filepath.Join(home, r), maxDepth, consider)
@@ -114,16 +108,27 @@ func (s *Spec) ScanPorts(home string, pathDirs, flatpakRoots []string) []Port {
 	return out
 }
 
+// portName is the known port the program at p looks like, "" for none.
+func (s *Spec) portName(p string) string {
+	base := strings.ToLower(filepath.Base(p))
+	for _, kp := range s.ports {
+		if kp.File != nil && kp.File.MatchString(base) {
+			if s.ID == "quake2" && looksLikeVkQuake2(p) {
+				return VkQuake2
+			}
+			return kp.Name
+		}
+	}
+	return ""
+}
+
 // PortFromPath makes a Quake port of a program chosen by hand (see Spec.PortFromPath).
 func PortFromPath(p string) Port { return Quake1.PortFromPath(p) }
 
 // PortFromPath makes a port of a program chosen by hand, named after the known port it looks like.
 func (s *Spec) PortFromPath(p string) Port {
-	base := strings.ToLower(filepath.Base(p))
-	for _, kp := range s.ports {
-		if kp.File != nil && kp.File.MatchString(base) {
-			return Port{Name: kp.Name, Path: p}
-		}
+	if name := s.portName(p); name != "" {
+		return Port{Name: name, Path: p}
 	}
 	name := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
 	return Port{Name: name, Path: p}

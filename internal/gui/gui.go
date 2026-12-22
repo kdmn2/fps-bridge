@@ -111,6 +111,7 @@ type ui struct {
 	savesBannerBtn widget.Clickable
 	savesPend      *savesync.Pending
 	savesRecheck   bool
+	syncing        bool // a library sync was started: refresh the lists when it ends
 	pullBtn        widget.Clickable
 	pullFrom       widget.Editor
 	savesTok       widget.Editor
@@ -542,6 +543,7 @@ func (u *ui) loop() error {
 }
 
 func (u *ui) handle(gtx layout.Context) {
+	u.syncEnded()
 	u.handleScreens(gtx)
 	for u.settings.Clicked(gtx) {
 		u.openSettings()

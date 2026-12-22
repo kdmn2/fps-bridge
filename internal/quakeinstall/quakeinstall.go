@@ -382,6 +382,14 @@ func Remove(basedir, gamedir, packageID string) (kept []string, err error) {
 		}
 		os.Remove(filepath.Join(target, filepath.FromSlash(path.Clean(n))))
 	}
+	// Links quake.NumberPaks made to paks that are gone now.
+	if links, err := filepath.Glob(filepath.Join(strings.NewReplacer(`[`, `\[`, `*`, `\*`, `?`, `\?`).Replace(target), "pak[0-9].pak")); err == nil {
+		for _, l := range links {
+			if _, err := os.Readlink(l); err == nil && !fsutil.Exists(l) {
+				os.Remove(l)
+			}
+		}
+	}
 	// Remove folders left empty, deepest first.
 	var dirs []string
 	filepath.WalkDir(target, func(p string, d fs.DirEntry, err error) error {

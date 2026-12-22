@@ -81,6 +81,7 @@ var Quake2 = Spec{
 		qport("Yamagi Quake II", `yquake2|quake2|yamagi-quake2`, "org.yamagi.YamagiQ2"),
 		qport("Q2PRO", `q2pro`, ""),
 		qport("KMQuake2", `kmquake2|kmq2`, ""),
+		qport(VkQuake2, `vkquake2`, ""), // also a program named quake2: see portName
 	},
 	home: []string{".yq2", "quake2", "Quake2", "Quake 2", "Games/quake2", "Games/Quake2", "Games/Quake 2",
 		"Games/gog/quake2", "GOG Games/Quake II", "Documents/games/quake2"},
@@ -88,7 +89,9 @@ var Quake2 = Spec{
 	flatpakSubdirs: []string{"", "data", ".yq2"},
 	args: func(p Port, l Launch) []string {
 		var args []string
-		if strings.HasPrefix(strings.ToLower(p.Name), "yamagi") {
+		if p.IsVkQuake2() {
+			args = vkQuake2Args(p, l.BaseDir)
+		} else if strings.HasPrefix(strings.ToLower(p.Name), "yamagi") {
 			args = append(args, "-datadir", l.BaseDir)
 		} else {
 			args = append(args, "+set", "basedir", l.BaseDir)

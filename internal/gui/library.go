@@ -78,9 +78,14 @@ func (u *ui) cycleFilter(step int) {
 
 // reload fetches the library and the Play list in the background.
 func (u *ui) reload() {
+	u.loading, u.colsErr = true, ""
+	u.refresh()
+}
+
+// refresh is reload with the lists left on screen until the new ones are there (after a sync).
+func (u *ui) refresh() {
 	u.gen++
 	gen := u.gen
-	u.loading, u.colsErr = true, ""
 	u.play = u.c.PlayItems()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -94,12 +99,15 @@ func (u *ui) reload() {
 			if gen != u.gen {
 				return
 			}
+			first := u.loading
 			u.loading = false
 			if err != nil {
-				u.colsErr = err.Error()
+				if first {
+					u.colsErr = err.Error()
+				}
 				return
 			}
-			u.lib = lib
+			u.lib, u.colsErr = lib, ""
 			// Reload keeps ticks not synced yet; the first load takes the saved choice.
 			if !u.loaded {
 				u.checked, u.loaded = sel, true
@@ -208,7 +216,16 @@ func (u *ui) startSync() {
 	if err := u.c.StartLibrary(u.selected(), u.lib, u.filter, u.delFiles.Value); err != nil {
 		u.msg = err.Error()
 	} else {
-		u.msg = ""
+		u.msg, u.syncing = "", true
+	}
+}
+
+// syncEnded shows what a finished (or stopped) sync changed: the Play list and what is on this
+// device.
+func (u *ui) syncEnded() {
+	if u.syncing && !u.c.Job().Running {
+		u.syncing = false
+		u.refresh()
 	}
 }
 

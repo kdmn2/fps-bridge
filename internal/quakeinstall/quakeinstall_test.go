@@ -305,3 +305,24 @@ func TestLegacyMarkerIsAdopted(t *testing.T) {
 		t.Fatalf("tree = %s, want %s", got, want)
 	}
 }
+
+// The numbered links vkQuake2 needs (quake.NumberPaks) go with their paks, so removing a mod
+// leaves no folder behind.
+func TestRemoveTakesNumberedPakLinks(t *testing.T) {
+	tmp := t.TempDir()
+	base := filepath.Join(tmp, "quake [2]")
+	os.MkdirAll(base, 0o755)
+	z := writeZip(t, tmp, "zer0.zip", member{name: "Zer0.pak", body: "PAK"})
+	if _, err := Install(base, "zer0", []Source{{Zip: z, Name: "zer0.zip"}}, Options{PackageID: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("zer0.pak", filepath.Join(base, "zer0", "pak0.pak")); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := Remove(base, "zer0", "p"); err != nil || len(kept) != 0 {
+		t.Fatalf("kept %v %v", kept, err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "zer0")); err == nil {
+		t.Fatal("folder left behind")
+	}
+}

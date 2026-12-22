@@ -39,6 +39,15 @@ func quakeMods(st *state.State, basedir string) []QuakeMod {
 	return gameMods(st, config.GameQuake, basedir)
 }
 
+// startMap is where Play starts a mod: the map the server names, else for Quake II the first
+// level found in the mod's own files. "" leaves the choice to the game's menu.
+func (m QuakeMod) startMap() string {
+	if m.StartMap != "" || m.GameOf() != config.GameQuake2 {
+		return m.StartMap
+	}
+	return quake.Quake2StartMap(filepath.Join(m.BaseDir, m.Gamedir))
+}
+
 func gameMods(st *state.State, game, basedir string) []QuakeMod {
 	var out []QuakeMod
 	for id, p := range st.Quake {
@@ -105,7 +114,7 @@ func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID, home
 		if err != nil {
 			return nil, "", err
 		}
-		l = quake.Launch{Spec: spec, BaseDir: m.BaseDir, Gamedir: m.Gamedir, BaseGame: m.BaseGame, StartMap: m.StartMap, Extra: gs.Args}
+		l = quake.Launch{Spec: spec, BaseDir: m.BaseDir, Gamedir: m.Gamedir, BaseGame: m.BaseGame, StartMap: m.startMap(), Extra: gs.Args}
 	} else if portID == "" && game == config.GameQuake {
 		if exe := quake.LocateCouchQuake(home, pathDirs); exe != "" {
 			cmd := exec.Command(exe)
@@ -125,6 +134,24 @@ func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID, home
 		return nil, "", err
 	}
 	return cmd, p.Name, nil
+}
+
+// PrepareGamePlay readies an installed mod for the port that will run it, right before the start:
+// vkQuake2 only reads paks named pak0.pak to pak9.pak, so the mod's others get such a name too.
+// Only folders the bridge installed are touched.
+func PrepareGamePlay(cfg config.Config, st *state.State, game, mod, portID string) error {
+	if game != config.GameQuake2 || mod == "" {
+		return nil
+	}
+	m, err := FindGameMod(st, game, cfg.For(game).BaseDir, mod)
+	if err != nil {
+		return err
+	}
+	p, err := cfg.PortByID(game, portID)
+	if err != nil || !p.IsVkQuake2() {
+		return err
+	}
+	return quake.NumberPaks(filepath.Join(m.BaseDir, m.Gamedir))
 }
 
 // RunBetweenSaves runs syncSaves, then cmd (waiting for it to exit), then syncSaves again. A

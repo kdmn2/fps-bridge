@@ -427,8 +427,8 @@ func (c *Controller) PlayItems() []PlayItem {
 			}
 			for _, m := range gameMods(st, g, cfg.For(g).BaseDir) {
 				sub := title + " · " + m.Gamedir
-				if m.StartMap != "" {
-					sub += " · starts at " + m.StartMap
+				if sm := m.startMap(); sm != "" {
+					sub += " · starts at " + sm
 				}
 				it := PlayItem{Game: g, ID: m.PackageID, Title: m.Title, Ready: portErr == nil}
 				if portName != "" {
