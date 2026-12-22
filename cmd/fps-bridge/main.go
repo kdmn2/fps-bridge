@@ -23,6 +23,8 @@ import (
 	"fps-bridge/internal/ctl"
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/gui"
+	"fps-bridge/internal/playlog"
+	"fps-bridge/internal/quake"
 	"fps-bridge/internal/savesync"
 	"fps-bridge/internal/state"
 	"fps-bridge/internal/syncer"
@@ -214,17 +216,17 @@ func playQuake(cfg *config.Config, game, mod, portID string) int {
 		fmt.Fprintln(os.Stderr, "state:", err)
 		return 1
 	}
+	rec := ctl.PlayOf(st, game, mod)
 	cmd, name, err := ctl.GamePlayCommand(*cfg, st, game, mod, portID, fsutil.Home(), filepath.SplitList(os.Getenv("PATH")))
+	if err == nil {
+		err = ctl.PrepareGamePlay(*cfg, st, game, mod, portID)
+	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+		return notStarted(rec, err)
 	}
-	if err := ctl.PrepareGamePlay(*cfg, st, game, mod, portID); err != nil {
-		fmt.Fprintln(os.Stderr, name+":", err)
-		return 1
-	}
+	rec.Port = name
 	fmt.Println("Starting", strings.Join(cmd.Args, " "))
-	return runBetweenSaves(cfg, name, cmd, game)
+	return runBetweenSaves(cfg, rec, cmd, game)
 }
 
 // playBuild syncs Build saves, runs the best port on a downloaded package, waits, and syncs again.
@@ -234,11 +236,12 @@ func playBuild(cfg *config.Config, mod, portID, mapName string) int {
 		fmt.Fprintln(os.Stderr, "state:", err)
 		return 1
 	}
+	rec := ctl.PlayOf(st, config.GameBuild, mod)
 	cmd, name, err := ctl.BuildPlayCommand(*cfg, st, mod, portID, mapName, fsutil.Home())
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+		return notStarted(rec, err)
 	}
+	rec.Port = name
 	// The ports share one save folder across mods: the package gets its own saves while it plays.
 	swap := ctl.BuildSaveSwap(*cfg, st, mod, name, fsutil.Home())
 	fmt.Println("Starting", strings.Join(cmd.Args, " "))
@@ -249,8 +252,7 @@ func playBuild(cfg *config.Config, mod, portID, mapName string) int {
 		}
 		return headlessSaves(cfg, "", "", config.GameBuild)
 	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return ctl.RunBetweenSavesSwapped(name, cmd, syncSaves, swap, os.Stderr)
+	return ctl.RunBetweenSavesWith(name, recorded(rec, cmd), syncSaves, swap, os.Stderr)
 }
 
 // play runs couch-doom between two saves syncs. A failed sync (offline, say) never keeps the
@@ -263,11 +265,11 @@ func play(cfg *config.Config) int {
 	}
 	cmd := exec.Command(exe)
 	cmd.Dir = filepath.Dir(exe)
-	return runBetweenSaves(cfg, "couch-doom", cmd, "")
+	return runBetweenSaves(cfg, playlog.Play{Game: config.GameDoom, Title: "couch-doom", Port: "couch-doom"}, cmd, "")
 }
 
 // runBetweenSaves syncs saves (of game; "" = both), runs cmd, and syncs saves again.
-func runBetweenSaves(cfg *config.Config, name string, cmd *exec.Cmd, game string) int {
+func runBetweenSaves(cfg *config.Config, rec playlog.Play, cmd *exec.Cmd, game string) int {
 	syncSaves := func() int {
 		if cfg.ServerURL == "" || cfg.SavesToken == "" {
 			fmt.Println("Saves sync is not set up; skipped")
@@ -275,6 +277,21 @@ func runBetweenSaves(cfg *config.Config, name string, cmd *exec.Cmd, game string
 		}
 		return headlessSaves(cfg, "", "", game)
 	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return ctl.RunBetweenSaves(name, cmd, syncSaves, os.Stderr)
+	return ctl.RunBetweenSavesWith(rec.Port, recorded(rec, cmd), syncSaves, nil, os.Stderr)
+}
+
+// recorded starts cmd and keeps what it prints, so the window can show why a game failed. Steam
+// goes on running behind its command, and couch-doom draws on the terminal it is started from:
+// their output is left alone.
+func recorded(rec playlog.Play, cmd *exec.Cmd) func() error {
+	cmd.Stdin = os.Stdin
+	capture := rec.Port != quake.SteamHalfLife && rec.Game != config.GameDoom
+	return func() error { return playlog.Open(config.DataDir()).Run(cmd, rec, capture, os.Stdout) }
+}
+
+// notStarted records a game that could not be started at all.
+func notStarted(rec playlog.Play, err error) int {
+	fmt.Fprintln(os.Stderr, err)
+	playlog.Open(config.DataDir()).NotStarted(rec, err)
+	return 1
 }

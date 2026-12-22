@@ -42,6 +42,7 @@ const (
 	screenSettings
 	screenPorts
 	screenLaunch
+	screenCrash // what a game that failed printed
 )
 
 type field struct {
@@ -104,6 +105,8 @@ type ui struct {
 	updErr   string
 	updBtn   widget.Clickable
 	laterBtn widget.Clickable
+
+	crash crashState // the last game, when it failed
 
 	// actions
 	syncBtn        widget.Clickable
@@ -198,6 +201,7 @@ func Run(c *ctl.Controller) {
 	u.token.SingleLine = true
 	u.token.Mask = '•'
 	u.loadSettings()
+	u.loadCrash()
 
 	go func() {
 		u.w = new(app.Window)
@@ -533,6 +537,8 @@ func (u *ui) loop() error {
 					return u.portsView(gtx)
 				case screenLaunch:
 					return u.launchView(gtx)
+				case screenCrash:
+					return u.crashView(gtx)
 				}
 				return u.mainView(gtx)
 			})
@@ -544,6 +550,7 @@ func (u *ui) loop() error {
 
 func (u *ui) handle(gtx layout.Context) {
 	u.syncEnded()
+	u.handleCrash(gtx)
 	u.handleScreens(gtx)
 	for u.settings.Clicked(gtx) {
 		u.openSettings()

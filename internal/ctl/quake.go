@@ -165,6 +165,11 @@ func RunBetweenSaves(name string, cmd *exec.Cmd, syncSaves func() int, stderr io
 // (swap: begin before the start, end after the exit; nil = none). A swap that cannot begin keeps
 // the game from starting, so saves of different packages never mix.
 func RunBetweenSavesSwapped(name string, cmd *exec.Cmd, syncSaves func() int, swap *SaveSwap, stderr io.Writer) int {
+	return RunBetweenSavesWith(name, cmd.Run, syncSaves, swap, stderr)
+}
+
+// RunBetweenSavesWith is RunBetweenSavesSwapped with run starting the game and waiting for it.
+func RunBetweenSavesWith(name string, run func() error, syncSaves func() int, swap *SaveSwap, stderr io.Writer) int {
 	before := syncSaves()
 	if swap != nil {
 		if err := swap.Begin(); err != nil {
@@ -172,7 +177,7 @@ func RunBetweenSavesSwapped(name string, cmd *exec.Cmd, syncSaves func() int, sw
 			return 1
 		}
 	}
-	runErr := cmd.Run()
+	runErr := run()
 	if runErr != nil {
 		fmt.Fprintf(stderr, "%s: %v\n", name, runErr)
 	}

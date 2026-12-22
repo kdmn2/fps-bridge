@@ -403,7 +403,9 @@ func (u *ui) actions(gtx layout.Context) {
 	for _, a := range acts {
 		switch a {
 		case actUp, actDown, actLeft, actRight:
-			u.move(gtx, a)
+			if !u.scrollCrash(a) {
+				u.move(gtx, a)
+			}
 		case actPress:
 			u.press()
 			u.w.Invalidate()
@@ -439,7 +441,7 @@ func (u *ui) goBack() {
 	switch u.screen {
 	case screenSettings:
 		u.closeSettings()
-	case screenPorts, screenLaunch:
+	case screenPorts, screenLaunch, screenCrash:
 		u.screenDone.Click()
 		u.w.Invalidate()
 	}

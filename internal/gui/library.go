@@ -475,6 +475,7 @@ func (u *ui) mainView(gtx layout.Context) layout.Dimensions {
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.header(gtx, busy) }),
 		layout.Rigid(gap),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.updateBanner(gtx, busy) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.crashBanner(gtx) }),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.savesBanner(gtx, busy) }),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{}.Layout(gtx,

@@ -214,6 +214,11 @@ func (u *ui) handleScreens(gtx layout.Context) {
 			u.screen = screenSettings
 		}
 	}
+	if u.screen == screenCrash {
+		for u.screenDone.Clicked(gtx) {
+			u.screen = screenMain
+		}
+	}
 	if u.screen == screenLaunch {
 		for u.screenDone.Clicked(gtx) {
 			if err := u.saveLaunch(); err != nil {
