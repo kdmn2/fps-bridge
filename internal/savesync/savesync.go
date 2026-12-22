@@ -135,6 +135,13 @@ func targets(cfg *config.Config, st *state.State, game string) []target {
 			}
 		}
 	}
+	for _, g := range []string{config.GameQuake, config.GameQuake2, config.GameHalfLife} {
+		if game == "" || game == g {
+			for _, t := range baseGameSaveTargets(cfg, g, fsutil.Home()) {
+				add(t)
+			}
+		}
+	}
 	if game == "" || game == config.GameBuild {
 		for _, t := range buildSaveTargets(cfg, st, fsutil.Home()) {
 			add(t)
@@ -198,29 +205,95 @@ func gameDirSaveTargets(cfg *config.Config, st *state.State, game, home string) 
 		if !fsutil.Exists(gd) {
 			continue
 		}
-		var cands []string
-		switch game {
-		case config.GameQuake2:
-			cands = []string{
-				filepath.Join(home, ".yq2", p.Gamedir, "save"),
-				filepath.Join(home, ".var/app/org.yamagi.YamagiQ2/.yq2", p.Gamedir, "save"),
-				filepath.Join(home, ".q2pro", p.Gamedir, "save"),
-				filepath.Join(gd, "save"),
+		out = append(out, target{scope: "package/" + id, root: gameDirSaveFolder(game, home, gd, p.Gamedir), prefix: game + "/"})
+	}
+	return out
+}
+
+// gameDirSaveFolder is where Quake II or Half-Life keeps the saves of the game folder gd (named
+// gamedir): the first candidate that exists, else the port's usual one.
+func gameDirSaveFolder(game, home, gd, gamedir string) string {
+	var cands []string
+	switch game {
+	case config.GameQuake2:
+		cands = []string{
+			filepath.Join(home, ".yq2", gamedir, "save"),
+			filepath.Join(home, ".var/app/org.yamagi.YamagiQ2/.yq2", gamedir, "save"),
+			filepath.Join(home, ".q2pro", gamedir, "save"),
+			filepath.Join(gd, "save"),
+		}
+	case config.GameHalfLife:
+		cands = []string{filepath.Join(gd, "SAVE"), filepath.Join(gd, "save")}
+	default:
+		return ""
+	}
+	root := cands[len(cands)-1]
+	if game == config.GameQuake2 {
+		root = cands[0] // Yamagi, the preferred port, writes to ~/.yq2
+	}
+	for _, c := range cands {
+		if fsutil.Exists(c) {
+			return c
+		}
+	}
+	return root
+}
+
+// baseGameSaveTargets maps the saves of the base game and its official add-ons played without a
+// mod (Quake: id1, hipnotic, rogue; Quake II: baseq2, xatrix, rogue; Half-Life: valve, gearbox,
+// bshift) onto the scope engine/<game>-<folder>, under "<port>/" for Quake like a package's and
+// "<game>/" for the others. Only folders already on this device are mapped, and only save files:
+// Quake's top-level *.sav (not config.cfg) and Quake II's or Half-Life's save folder. Nothing
+// else in a base game folder is read or written.
+func baseGameSaveTargets(cfg *config.Config, game, home string) []target {
+	spec := quake.SpecFor(game)
+	base := expand(cfg.For(game).BaseDir)
+	if spec == nil || base == "" {
+		return nil
+	}
+	folders := spec.Reserved()
+	sort.Strings(folders)
+	var ports []quake.Port
+	if game == config.GameQuake {
+		seen := map[string]bool{}
+		addPort := func(p *quake.Port) {
+			if p == nil || p.Problem() != "" {
+				return
 			}
-		case config.GameHalfLife:
-			cands = []string{filepath.Join(gd, "SAVE"), filepath.Join(gd, "save")}
-		}
-		root := cands[len(cands)-1]
-		if game == config.GameQuake2 {
-			root = cands[0] // Yamagi, the preferred port, writes to ~/.yq2
-		}
-		for _, c := range cands {
-			if fsutil.Exists(c) {
-				root = c
-				break
+			if k := config.Slug(p.Name); k != "" && !seen[k] {
+				seen[k] = true
+				ports = append(ports, *p)
 			}
 		}
-		out = append(out, target{scope: "package/" + id, root: root, prefix: game + "/"})
+		addPort(cfg.QuakePort())
+		for i := range cfg.Quake.Ports {
+			addPort(&cfg.Quake.Ports[i])
+		}
+	}
+	var out []target
+	for _, folder := range folders {
+		gd := filepath.Join(base, folder)
+		if !fsutil.Exists(gd) {
+			continue // that game or add-on is not installed here
+		}
+		scope := "engine/" + game + "-" + strings.ToLower(folder)
+		if game != config.GameQuake {
+			out = append(out, target{scope: scope, root: gameDirSaveFolder(game, home, gd, folder), prefix: game + "/"})
+			continue
+		}
+		if len(ports) == 0 {
+			out = append(out, target{scope: scope, root: gd, prefix: "quake/", exts: quakeSaveExts})
+			continue
+		}
+		claimed := map[string]bool{}
+		for _, port := range ports {
+			root := filepath.Clean(quakeFolder(port, home, gd, folder))
+			if claimed[root] {
+				continue
+			}
+			claimed[root] = true
+			out = append(out, target{scope: scope, root: root, prefix: config.Slug(port.Name) + "/", exts: quakeSaveExts})
+		}
 	}
 	return out
 }
@@ -228,6 +301,8 @@ func gameDirSaveTargets(cfg *config.Config, st *state.State, game, home string) 
 var (
 	configExts = []string{".ini", ".cfg"}
 	quakeExts  = []string{".sav", "config.cfg"}
+	// quakeSaveExts: in a base game folder only saves are synced, never its config.
+	quakeSaveExts = []string{".sav"}
 )
 
 // hasExt reports whether name ends in one of exts; an entry without a leading dot is a whole

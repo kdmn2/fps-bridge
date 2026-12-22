@@ -444,3 +444,73 @@ func TestBuildSaveTargets(t *testing.T) {
 		t.Fatalf("targets during a swap = %+v", ts)
 	}
 }
+
+// Saves of the base games played without a mod sync under engine/<game>-<folder>: Quake's *.sav
+// only (never config.cfg or game data), Quake II's and Half-Life's save folders. Folders that are
+// not installed are not mapped, and nothing but save files is written into a base game folder.
+func TestBaseGameSaves(t *testing.T) {
+	srv := newFake()
+	d, root := setup(t, "legion")
+	d.API = srv
+	home := filepath.Join(root, "home")
+	t.Setenv("HOME", home)
+	q1, q2, hl := filepath.Join(root, "quake"), filepath.Join(root, "q2"), filepath.Join(root, "hl")
+	d.Cfg.Quake.BaseDir = q1
+	d.Cfg.Settings(config.GameQuake2).BaseDir = q2
+	d.Cfg.Settings(config.GameHalfLife).BaseDir = hl
+	d.Cfg.Quake.Ports = []quake.Port{{Name: "Quakespasm", Path: fakePort(t, root, "quakespasm")}}
+
+	write(t, filepath.Join(q1, "id1", "pak0.pak"), "game data")
+	write(t, filepath.Join(q1, "id1", "config.cfg"), "bindings")
+	write(t, filepath.Join(q1, "id1", "s0.sav"), "e1m1")
+	write(t, filepath.Join(q1, "hipnotic", "s1.sav"), "hip")
+	write(t, filepath.Join(home, ".yq2", "baseq2", "save", "save1", "game.ssv"), "q2 save")
+	write(t, filepath.Join(q2, "baseq2", "pak0.pak"), "q2 data")
+	write(t, filepath.Join(hl, "valve", "SAVE", "quick.sav"), "hl save")
+	write(t, filepath.Join(hl, "valve", "halflife.wad"), "hl data")
+
+	if _, err := Sync(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for k := range srv.files {
+		got = append(got, k)
+	}
+	sort.Strings(got)
+	want := []string{
+		"legion|engine/halflife-valve|halflife/quick.sav",
+		"legion|engine/quake-hipnotic|quakespasm/s1.sav",
+		"legion|engine/quake-id1|quakespasm/s0.sav",
+		"legion|engine/quake2-baseq2|quake2/save1/game.ssv",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("uploaded:\n%s", strings.Join(got, "\n"))
+	}
+
+	// From another device: a new save lands; a newer copy of a save replaces this one (unchanged
+	// here since the last sync); anything that is not a save is refused; a folder that is not
+	// installed here (rogue) is not created.
+	srv.files["legion|engine/quake-id1|quakespasm/s2.sav"] = &fakeFile{[]byte("e1m2"), 1}
+	srv.files["legion|engine/quake-id1|quakespasm/s0.sav"].data = []byte("e1m1 later")
+	srv.files["legion|engine/quake-id1|quakespasm/s0.sav"].version++
+	srv.files["legion|engine/quake-id1|quakespasm/pak0.pak"] = &fakeFile{[]byte("evil"), 1}
+	srv.files["legion|engine/quake-id1|quakespasm/config.cfg"] = &fakeFile{[]byte("evil"), 1}
+	srv.files["legion|engine/quake-rogue|quakespasm/s0.sav"] = &fakeFile{[]byte("rogue"), 1}
+	if _, err := Sync(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, filepath.Join(q1, "id1", "s2.sav")) != "e1m2" || read(t, filepath.Join(q1, "id1", "s0.sav")) != "e1m1 later" {
+		t.Fatal("saves not brought down")
+	}
+	if read(t, filepath.Join(q1, "id1", "pak0.pak")) != "game data" || read(t, filepath.Join(q1, "id1", "config.cfg")) != "bindings" {
+		t.Fatal("a non-save file in id1 was changed")
+	}
+	if _, err := os.Stat(filepath.Join(q1, "rogue")); err == nil {
+		t.Fatal("a base game folder was created")
+	}
+
+	// Limited to Quake II, only its base saves are looked at.
+	if ts := targets(d.Cfg, d.State, config.GameQuake2); len(ts) != 1 || ts[0].scope != "engine/quake2-baseq2" {
+		t.Fatalf("quake2 targets = %+v", ts)
+	}
+}

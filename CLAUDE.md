@@ -51,7 +51,8 @@ Go 1.26. Releases: `scripts/release.sh vX.Y.Z` (needs `gh` and Docker), which pu
 
 ## Safety rules that must hold
 
-- Never write into `id1`, `hipnotic` or `rogue`; never download base game files.
+- Never write into `id1`, `hipnotic` or `rogue`; base game files come only from the server's `/api/v1/basegames`, only when that base game is missing, never replacing a file.
 - Never touch a gamedir that has no `.fps-bridge-install.json` (or legacy `.doom-bridge-install.json`) marker, and never write into a base game folder (id1, baseq2, valve, ...; see `quake.Spec.Reserved`).
+- Exception (the user's choice, 2026-12-22): save sync (`savesync.baseGameSaveTargets`) reads and writes save files of the base games played without a mod: Quake's top-level `*.sav` in an installed base folder (or Ironwail's user folder), Quake II's and Half-Life's save folder. Nothing else in a base game folder, and no base game folder is created.
 - Games: `internal/quake/spec.go` (Quake, Quake II, Half-Life: folders, ports, arguments) and `internal/build` (Build games: data files, ZIP inspection, port arguments). Design: the server's `docs/GAMES.md`.
 - A re-sync keeps the files a game wrote (saves, `config.cfg`, screenshots); saves are never deleted on the server.
