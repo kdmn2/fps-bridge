@@ -33,7 +33,7 @@ func (u *ui) openCrash() {
 	c := &u.crash
 	c.lines = strings.Split(u.plays().Output(c.play.ID), "\n")
 	c.list.Axis = layout.Vertical
-	c.list.ScrollToEnd = true // the reason is at the end
+	c.list.ScrollToEnd = len(c.lines) > 24 // the reason is at the end
 	c.list.Position = layout.Position{}
 	c.copied = false
 	u.screen = screenCrash

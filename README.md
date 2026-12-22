@@ -105,6 +105,21 @@ vkQuake2 runs with its own folder as `cddir` and gets `pakN.pak` links for a mod
 (it reads pak0 to pak9 only). It starts with vsync on, because without it vkQuake2 1.5.10 crashes on
 Mesa drivers (Intel, AMD); its saves are kept apart from the other ports', which cannot read them.
 
+### What a game printed, and settings for every mod
+
+Every game started from the bridge is recorded in the data folder (`plays.json`, output of the last
+dozen in `logs/`). When one fails, the window shows why, with the command and the output. With a
+saves token the server gets the same report, sends packages chosen on its pages to this device, and
+adds up play times over all devices (the server's `docs/SAVES_API.md`, §3.6-3.9).
+
+In Settings each Quake, Quake II and Half-Life port has a button that uses the settings of the mod
+played last in every mod: they are kept as `port-settings/<port>/defaults.cfg`, sync with the saves,
+and are run at each start from the mod's folder (`fps-bridge.cfg`). Resolution, scaling and sound
+devices are left out.
+
+A package can name its source port on the server; the bridge uses it when it is here, else the usual
+one with a note.
+
 ## Quake
 
 The same server also holds Quake mods (packages whose `family` is `quake`).

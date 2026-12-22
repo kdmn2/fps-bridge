@@ -290,7 +290,7 @@ func Reason(err error, output string) string {
 	how := err.Error()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		how = strings.TrimPrefix(ee.ProcessState.String(), "signal: ")
+		how = strings.TrimSuffix(strings.TrimPrefix(ee.ProcessState.String(), "signal: "), " (core dumped)")
 	}
 	lines := strings.Split(output, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {

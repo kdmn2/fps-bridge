@@ -28,7 +28,7 @@ func (u *ui) portSettingsRows(g string) []setRow {
 	rows := []setRow{u.rowLabel("The same "+port.Name+" settings in every mod", u.theme.fg, 17)}
 	take := "Use my last " + port.Name + " settings in every mod"
 	if kept {
-		rows = append(rows, u.rowLabel("On. From "+from+". They are applied at every start, so a change you make in one mod lasts only until you press the button again.", green, 14))
+		rows = append(rows, u.rowLabel("On. From "+from+". They are applied at every start. Changed something in a mod? Press Update to keep it, or it is undone at the next start.", green, 14))
 		take = "Update them from the last mod I played"
 	} else {
 		rows = append(rows, u.rowLabel("Start any mod, set up controls, sound and look in its menu, quit, and press the button. New and old mods then start with those settings, on your other devices too. Resolution and screen size stay each device's own.", muted, 14))
