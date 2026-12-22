@@ -101,6 +101,25 @@ func QuakePlayCommand(cfg config.Config, st *state.State, mod, portID, home stri
 	return GamePlayCommand(cfg, st, config.GameQuake, mod, portID, home, pathDirs)
 }
 
+// modPort is the port a mod starts with: the one asked for, else the one the server names for the
+// package (a port key) when this device has it, else the game's default.
+func modPort(cfg config.Config, game, wants, portID string) (*quake.Port, error) {
+	if portID == "" {
+		if p := cfg.PortByKey(game, wants); p != nil {
+			return p, nil
+		}
+	}
+	return cfg.PortByID(game, portID)
+}
+
+// portNote says that a package asks for a port this device does not have, "" otherwise.
+func portNote(cfg config.Config, game, wants string) string {
+	if wants == "" || cfg.PortByKey(game, wants) != nil {
+		return ""
+	}
+	return "made for " + quake.PortName(game, wants) + ", which is not on this device"
+}
+
 // GamePlayCommand is QuakePlayCommand for any gamedir game; couch-quake is Quake's only.
 func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID, home string, pathDirs []string) (*exec.Cmd, string, error) {
 	gs := cfg.For(game)
@@ -109,12 +128,14 @@ func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID, home
 		return nil, "", fmt.Errorf("%s is not a game installed into a mod folder", game)
 	}
 	l := quake.Launch{Spec: spec, BaseDir: gs.BaseDir, Extra: gs.Args}
+	wants := ""
 	if mod != "" {
 		m, err := FindGameMod(st, game, gs.BaseDir, mod)
 		if err != nil {
 			return nil, "", err
 		}
 		l = quake.Launch{Spec: spec, BaseDir: m.BaseDir, Gamedir: m.Gamedir, BaseGame: m.BaseGame, StartMap: m.startMap(), Extra: gs.Args}
+		wants = m.Port
 	} else if portID == "" && game == config.GameQuake {
 		if exe := quake.LocateCouchQuake(home, pathDirs); exe != "" {
 			cmd := exec.Command(exe)
@@ -125,7 +146,7 @@ func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID, home
 	if l.BaseDir == "" {
 		return nil, "", fmt.Errorf("the %s base folder is not set (Settings, in %s mode)", spec.Title, spec.Title)
 	}
-	p, err := cfg.PortByID(game, portID)
+	p, err := modPort(cfg, game, wants, portID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -147,7 +168,7 @@ func PrepareGamePlay(cfg config.Config, st *state.State, game, mod, portID strin
 	if err != nil {
 		return err
 	}
-	p, err := cfg.PortByID(game, portID)
+	p, err := modPort(cfg, game, m.Port, portID)
 	if err != nil || !p.IsVkQuake2() {
 		return err
 	}

@@ -25,6 +25,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"fps-bridge/internal/bmm"
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/couchdoom"
 	"fps-bridge/internal/ctl"
@@ -107,6 +108,11 @@ type ui struct {
 	laterBtn widget.Clickable
 
 	crash crashState // the last game, when it failed
+
+	// packages sent to this device from the server's pages
+	sent                 []bmm.SentPackage
+	sentTicked           map[string]bool // ticked once; the player may untick them
+	sentSync, sentRefuse widget.Clickable
 
 	// actions
 	syncBtn        widget.Clickable
@@ -219,6 +225,11 @@ func Run(c *ctl.Controller) {
 			}
 		}()
 		u.checkUpdate()
+		go func() { // games played while the server was away
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			ctl.ReportPlays(ctx, c.Config())
+		}()
 		if cfg0 := c.Config(); cfg0.AutoSyncSaves && cfg0.ServerURL != "" && cfg0.SavesToken != "" {
 			if err := c.StartSaves(""); err != nil {
 				msg := "Saves were not synced automatically: " + err.Error()
@@ -551,6 +562,7 @@ func (u *ui) loop() error {
 func (u *ui) handle(gtx layout.Context) {
 	u.syncEnded()
 	u.handleCrash(gtx)
+	u.handleSent(gtx)
 	u.handleScreens(gtx)
 	for u.settings.Clicked(gtx) {
 		u.openSettings()

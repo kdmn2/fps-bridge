@@ -390,6 +390,7 @@ type PlayItem struct {
 	Sub     string // base game, port, map
 	Ready   bool   // false: Problem says why it cannot start
 	Problem string
+	Note    string // something to know that does not keep it from starting
 }
 
 // PlayItems lists what can be started across the shown games, by title within each game.
@@ -410,12 +411,6 @@ func (c *Controller) PlayItems() []PlayItem {
 			}
 		case config.GameQuake, config.GameQuake2, config.GameHalfLife:
 			title := config.GameTitle(g)
-			portName, portErr := "", error(nil)
-			if p, err := cfg.PortByID(g, ""); err == nil {
-				portName = p.Label()
-			} else {
-				portErr = err
-			}
 			if g == config.GameQuake {
 				if label, err := GamePlayCommandLabel(cfg, st, g, home); err == nil {
 					t := "Quake"
@@ -430,12 +425,12 @@ func (c *Controller) PlayItems() []PlayItem {
 				if sm := m.startMap(); sm != "" {
 					sub += " · starts at " + sm
 				}
-				it := PlayItem{Game: g, ID: m.PackageID, Title: m.Title, Ready: portErr == nil}
-				if portName != "" {
-					sub += " · " + portName
-				}
-				if portErr != nil {
-					it.Problem = portErr.Error()
+				it := PlayItem{Game: g, ID: m.PackageID, Title: m.Title, Note: portNote(cfg, g, m.Port)}
+				if p, err := modPort(cfg, g, m.Port, ""); err == nil {
+					it.Ready = true
+					sub += " · " + p.Label()
+				} else {
+					it.Problem = err.Error()
 				}
 				it.Sub = sub
 				items = append(items, it)
@@ -446,7 +441,8 @@ func (c *Controller) PlayItems() []PlayItem {
 				it := PlayItem{Game: g, ID: m.PackageID, Title: m.Title, Sub: m.BaseGame}
 				if bg != nil {
 					it.Sub = bg.Title
-					if p, err := BuildPort(cfg, bg, ""); err == nil {
+					it.Note = portNote(cfg, g, m.Port)
+					if p, err := buildModPort(cfg, bg, m, ""); err == nil {
 						it.Sub += " · " + p.Name
 						it.Ready = true
 					} else {

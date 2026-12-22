@@ -125,11 +125,22 @@ type Package struct {
 	BaseGame string `json:"baseGame,omitempty"`
 	// Version is the package's version as the server's admin sets it ("1.0" unless changed);
 	// empty from older servers, which only have release versions.
-	Version  string `json:"version,omitempty"`
-	Releases []struct {
+	Version string `json:"version,omitempty"`
+	// PreferredPort is the source port the server's admin chose for the package, as a port key
+	// (config.Slug of the port's name); "" for none and from older servers.
+	PreferredPort string `json:"preferredPort,omitempty"`
+	// Thumbnail is the package's main picture, nil without one.
+	Thumbnail *ScreenshotRef `json:"thumbnail,omitempty"`
+	Releases  []struct {
 		ReleaseID string `json:"releaseId"`
 		Version   string `json:"version"`
 	} `json:"releases"` // published releases, newest first
+}
+
+// ScreenshotRef names one size of a picture (see Client.Screenshot).
+type ScreenshotRef struct {
+	ScreenshotID string `json:"screenshotId"`
+	Variant      string `json:"variant"`
 }
 
 type Iwad struct {
@@ -326,6 +337,7 @@ type ReleasedPackage struct {
 	Family   string // see GameFamily
 	BaseGame string // "" from older servers
 	Title    string
+	Picture  *ScreenshotRef // nil without one
 }
 
 // ReleasedPackages is ReleasedPackageIDs with each package's base game.
@@ -359,7 +371,7 @@ func (c *Client) ReleasedPackages(ctx context.Context, family string) (map[strin
 					continue
 				}
 				if p.LatestReleaseID != nil && *p.LatestReleaseID != "" {
-					out[p.PackageID] = ReleasedPackage{Family: f, BaseGame: p.BaseGame, Title: p.Title}
+					out[p.PackageID] = ReleasedPackage{Family: f, BaseGame: p.BaseGame, Title: p.Title, Picture: p.Thumbnail}
 				}
 			}
 			if page.NextCursor == nil || *page.NextCursor == "" {

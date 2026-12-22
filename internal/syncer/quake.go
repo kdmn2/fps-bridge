@@ -160,7 +160,8 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 		if hadPrior && !d.Cfg.VerifyFiles && ((prior.AddonOf == "" && quakeUpToDate(prior, basedir, pl) && (pl.addon == nil || addonStaysApart(basedir, pl))) || addonUpToDate(prior, basedir, pl)) {
 			// Same release in the same place, nothing deleted: unpacking a big mod
 			// again on every sync would only cost time.
-			prior.Title = pl.pkg.Title // renaming a package does not make a new release
+			// Renaming a package or choosing its port does not make a new release.
+			prior.Title, prior.Port = pl.pkg.Title, pl.pkg.PreferredPort
 			newPkgs[id] = prior
 			res.Synced++
 			d.logf("%s: up to date", pl.pkg.Title)
@@ -191,6 +192,7 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 			res.Skipped++
 			continue
 		}
+		qp.Port = pl.pkg.PreferredPort
 		if hadPrior && (prior.BaseDir != qp.BaseDir || prior.Gamedir != qp.Gamedir || prior.AddonOf != qp.AddonOf) {
 			removeQuakeInstall(d, id, prior, warn)
 		}

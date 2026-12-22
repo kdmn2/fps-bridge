@@ -38,9 +38,11 @@ type QuakePackage struct {
 	StartMap  string `json:"start_map,omitempty"`
 	// AddonOf is, for maps installed into the folder of the mod they need (Gamedir is that mod's
 	// folder), that mod's package id; "" for a package with a folder of its own.
-	AddonOf string   `json:"addon_of,omitempty"`
-	Files   []string `json:"files"` // installed files, slash-separated, relative to the gamedir
-	Dirs    []string `json:"dirs"`  // download cache folders used by this package
+	AddonOf string `json:"addon_of,omitempty"`
+	// Port is the source port the server's admin chose for the package (a port key), "" for none.
+	Port  string   `json:"port,omitempty"`
+	Files []string `json:"files"` // installed files, slash-separated, relative to the gamedir
+	Dirs  []string `json:"dirs"`  // download cache folders used by this package
 }
 
 type State struct {
@@ -140,5 +142,6 @@ type BuildPackage struct {
 	StartMap string   `json:"start_map,omitempty"`
 	Con      string   `json:"con,omitempty"`
 	Def      string   `json:"def,omitempty"`
-	Dirs     []string `json:"dirs"` // library folders holding Groups
+	Port     string   `json:"port,omitempty"` // the source port chosen on the server (a port key)
+	Dirs     []string `json:"dirs"`           // library folders holding Groups
 }

@@ -94,6 +94,17 @@ func BuildPort(cfg config.Config, g *build.Game, portID string) (*quake.Port, er
 	return nil, fmt.Errorf("no port for %s found; install one of %s and scan in Settings (Build mode)", g.Title, strings.Join(g.Ports, ", "))
 }
 
+// buildModPort is the port a package starts with: the one asked for, else the one the server names
+// for it when this device has it and it runs the game, else BuildPort's choice.
+func buildModPort(cfg config.Config, g *build.Game, m BuildMod, portID string) (*quake.Port, error) {
+	if portID == "" {
+		if p := cfg.PortByKey(config.GameBuild, m.Port); p != nil && g.Runs(p.Name) {
+			return p, nil
+		}
+	}
+	return BuildPort(cfg, g, portID)
+}
+
 // BuildPlayCommand builds what "play --game build" runs: the best port for the package's base
 // game, with its data folder, the package's ZIPs, its CON/DEF and the map (mapName, else the
 // package's only map; with several maps the game's menu starts).
@@ -111,7 +122,7 @@ func BuildPlayCommand(cfg config.Config, st *state.State, mod, portID, mapName, 
 	if len(dirs) == 0 {
 		return nil, "", fmt.Errorf("%s needs %s, but no %s was found; set its folder in Settings (Build mode)", m.Title, g.Title, g.File)
 	}
-	p, err := BuildPort(cfg, g, portID)
+	p, err := buildModPort(cfg, g, m, portID)
 	if err != nil {
 		return nil, "", err
 	}

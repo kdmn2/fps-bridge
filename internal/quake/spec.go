@@ -2,6 +2,7 @@ package quake
 
 import (
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -30,6 +31,27 @@ type Spec struct {
 
 // Specs are the gamedir games this bridge supports, by family id.
 var Specs = map[string]*Spec{"quake": &Quake1, "quake2": &Quake2, "halflife": &HalfLife}
+
+// PortName is the name of the known port with a port key (its name in lower-case letters, digits
+// and hyphens), the key itself for one this bridge does not know.
+func PortName(family, key string) string {
+	ports := BuildPorts.ports
+	if s := SpecFor(family); s != nil {
+		ports = s.ports
+	}
+	for _, p := range ports {
+		if portKey(p.Name) == key {
+			return p.Name
+		}
+	}
+	return key
+}
+
+var notKey = regexp.MustCompile(`[^a-z0-9]+`)
+
+func portKey(name string) string {
+	return strings.Trim(notKey.ReplaceAllString(strings.ToLower(name), "-"), "-")
+}
 
 // SpecFor returns the spec of a gamedir family, or nil.
 func SpecFor(family string) *Spec { return Specs[strings.ToLower(family)] }

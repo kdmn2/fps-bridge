@@ -70,6 +70,7 @@ func SyncBuild(ctx context.Context, d Deps, selected []string) (*Result, error) 
 		// Same release, ZIPs present: trusted, unless the files are to be checked (VerifyFiles),
 		// when the install below hashes each ZIP and downloads again what differs.
 		if prior, ok := d.State.Build[id]; ok && !d.Cfg.VerifyFiles && prior.ReleaseID == releaseID && allExist(prior.Groups) {
+			prior.Title, prior.Port = pkg.Title, pkg.PreferredPort
 			newPkgs[id] = prior
 			res.Synced++
 			continue
@@ -158,7 +159,7 @@ func installBuild(ctx context.Context, d Deps, home string, pkg *bmm.Package, m 
 	if len(build.FindData(g, d.Cfg.For("build").DataDirs[g.Slug], home, trusted)) == 0 {
 		return state.BuildPackage{}, fmt.Errorf("needs %s, but no %s was found (set its folder in Settings, or store its files on the server's game page if the game is free)", g.Title, g.File)
 	}
-	bp := state.BuildPackage{Title: pkg.Title, ReleaseID: m.RootReleaseID, BaseGame: g.Slug}
+	bp := state.BuildPackage{Title: pkg.Title, ReleaseID: m.RootReleaseID, BaseGame: g.Slug, Port: pkg.PreferredPort}
 	seen := map[string]bool{}
 	for _, e := range m.LoadOrder {
 		dir := filepath.Join(d.Cfg.LibraryDir, "releases", fsutil.SafeName(e.ReleaseID))

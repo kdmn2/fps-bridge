@@ -203,6 +203,21 @@ func (c Config) PortByID(game, id string) (*quake.Port, error) {
 	return nil, fmt.Errorf("no %s port %q; configured: %s", GameTitle(game), id, strings.Join(names, ", "))
 }
 
+// PortByKey returns game's usable port with a port key (Slug of its name), nil when this device
+// has none.
+func (c Config) PortByKey(game, key string) *quake.Port {
+	if key == "" {
+		return nil
+	}
+	gs := c.settingsOf(game)
+	for i := range gs.Ports {
+		if p := &gs.Ports[i]; Slug(p.Name) == key && p.Problem() == "" {
+			return p
+		}
+	}
+	return nil
+}
+
 // QuakePort returns the port Quake's Play uses (see GamePort).
 func (c Config) QuakePort() *quake.Port { return c.GamePort(GameQuake) }
 

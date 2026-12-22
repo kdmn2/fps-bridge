@@ -135,6 +135,7 @@ func headless(cfg *config.Config, cfgPath, game string) int {
 		return 1
 	}
 	selected, sync := st.SelectedFor(game), syncer.ForGame(game)
+	selected = append(selected, sentHere(cfg, st, game)...)
 	if len(selected) == 0 {
 		fmt.Fprintf(os.Stderr, "no %s collections chosen yet; start fps-bridge and pick some first\n", game)
 		return 1
@@ -164,7 +165,27 @@ func headless(cfg *config.Config, cfgPath, game string) int {
 		return 1
 	}
 	fmt.Printf("Done: %d synced, %d skipped\n", res.Synced, res.Skipped)
+	sentHere(cfg, st, game) // tells the server which sent packages are here now
 	return 0
+}
+
+// sentHere are the packages of game sent to this device from the server's pages and not here yet.
+func sentHere(cfg *config.Config, st *state.State, game string) []string {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	sent, err := ctl.SentPackages(ctx, *cfg, st)
+	if err != nil || len(sent) == 0 {
+		return nil
+	}
+	cl := bmm.New(cfg.ServerURL, cfg.Token)
+	var ids []string
+	for _, s := range sent {
+		if p, err := cl.Package(ctx, s.PackageID); err == nil && bmm.GameFamily(p.Family) == game {
+			fmt.Println("Sent from the server:", s.Title)
+			ids = append(ids, s.PackageID)
+		}
+	}
+	return ids
 }
 
 func headlessSaves(cfg *config.Config, sub, device, game string) int {
@@ -252,6 +273,7 @@ func playBuild(cfg *config.Config, mod, portID, mapName string) int {
 		}
 		return headlessSaves(cfg, "", "", config.GameBuild)
 	}
+	defer report(cfg)
 	return ctl.RunBetweenSavesWith(name, recorded(rec, cmd), syncSaves, swap, os.Stderr)
 }
 
@@ -277,7 +299,16 @@ func runBetweenSaves(cfg *config.Config, rec playlog.Play, cmd *exec.Cmd, game s
 		}
 		return headlessSaves(cfg, "", "", game)
 	}
+	defer report(cfg)
 	return ctl.RunBetweenSavesWith(rec.Port, recorded(rec, cmd), syncSaves, nil, os.Stderr)
+}
+
+// report tells the server how the last games went. It is sent again after the next game, or when
+// the window starts, if it does not get through.
+func report(cfg *config.Config) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	ctl.ReportPlays(ctx, *cfg)
 }
 
 // recorded starts cmd and keeps what it prints, so the window can show why a game failed. Steam

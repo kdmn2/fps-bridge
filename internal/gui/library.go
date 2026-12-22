@@ -91,6 +91,7 @@ func (u *ui) refresh() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		lib, err := u.c.Library(ctx)
+		sent, _ := u.c.SentPackages(ctx)
 		sel := map[string]bool{}
 		for _, id := range u.c.SelectedAll() {
 			sel[id] = true
@@ -112,6 +113,7 @@ func (u *ui) refresh() {
 			if !u.loaded {
 				u.checked, u.loaded = sel, true
 			}
+			u.takeSent(sent)
 		}
 		u.w.Invalidate()
 	}()
@@ -476,6 +478,7 @@ func (u *ui) mainView(gtx layout.Context) layout.Dimensions {
 		layout.Rigid(gap),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.updateBanner(gtx, busy) }),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.crashBanner(gtx) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.sentBanner(gtx, busy) }),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.savesBanner(gtx, busy) }),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{}.Layout(gtx,
@@ -698,6 +701,10 @@ func (u *ui) playPanel(gtx layout.Context, busy bool) layout.Dimensions {
 			if !p.Ready && p.Problem != "" {
 				sub = p.Problem
 			}
+			note := layout.Rigid(layout.Spacer{}.Layout)
+			if p.Note != "" {
+				note = layout.Rigid(u.label(p.Note, amber, 14))
+			}
 			return layout.Inset{Bottom: u.dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return u.surface(gtx, u.theme.row, 8, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -712,7 +719,7 @@ func (u *ui) playPanel(gtx layout.Context, busy bool) layout.Dimensions {
 								}
 								return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 									layout.Rigid(u.label(p.Title, u.theme.fg, 18)),
-									layout.Rigid(u.label(sub, c, 14)))
+									layout.Rigid(u.label(sub, c, 14)), note)
 							}),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								return u.zbutton(gtx, zPlay, i, b, "Play", false, p.Ready && !busy)
