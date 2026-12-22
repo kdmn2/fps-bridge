@@ -12,6 +12,7 @@ import (
 
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/fsutil"
+	"fps-bridge/internal/portset"
 	"fps-bridge/internal/quake"
 	"fps-bridge/internal/state"
 )
@@ -150,6 +151,9 @@ func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID, home
 	if err != nil {
 		return nil, "", err
 	}
+	if _, ok := portset.Kept(*p); ok && l.Gamedir != "" {
+		l.Settings = []string{"+exec", portset.RunFile} // written by PrepareGamePlay
+	}
 	cmd, err := l.Command(*p)
 	if err != nil {
 		return nil, "", err
@@ -158,10 +162,10 @@ func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID, home
 }
 
 // PrepareGamePlay readies an installed mod for the port that will run it, right before the start:
-// vkQuake2 only reads paks named pak0.pak to pak9.pak, so the mod's others get such a name too.
-// Only folders the bridge installed are touched.
+// the player's settings for every mod are put into its folder; and vkQuake2 only reads paks named
+// pak0.pak to pak9.pak, so the mod's others get such a name too. Only folders the bridge installed are touched.
 func PrepareGamePlay(cfg config.Config, st *state.State, game, mod, portID string) error {
-	if game != config.GameQuake2 || mod == "" {
+	if quake.SpecFor(game) == nil || mod == "" {
 		return nil
 	}
 	m, err := FindGameMod(st, game, cfg.For(game).BaseDir, mod)
@@ -169,8 +173,14 @@ func PrepareGamePlay(cfg config.Config, st *state.State, game, mod, portID strin
 		return err
 	}
 	p, err := modPort(cfg, game, m.Port, portID)
-	if err != nil || !p.IsVkQuake2() {
+	if err != nil {
 		return err
+	}
+	if _, err := portset.Apply(*p, filepath.Join(m.BaseDir, m.Gamedir)); err != nil {
+		return fmt.Errorf("your settings for every mod: %w", err)
+	}
+	if !p.IsVkQuake2() {
+		return nil
 	}
 	return quake.NumberPaks(filepath.Join(m.BaseDir, m.Gamedir))
 }

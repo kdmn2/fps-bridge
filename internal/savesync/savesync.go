@@ -143,6 +143,16 @@ func targets(cfg *config.Config, st *state.State, game string) []target {
 			}
 		}
 	}
+	for _, g := range []string{config.GameQuake, config.GameQuake2, config.GameHalfLife} {
+		if game == "" || game == g {
+			for _, p := range cfg.For(g).Ports {
+				// Settings the player wants in every mod (package portset).
+				if key := config.Slug(p.Name); key != "" && p.Problem() == "" {
+					add(target{scope: "engine/" + key, root: PortSettingsDir(key), exts: []string{"defaults.cfg"}})
+				}
+			}
+		}
+	}
 	if game == "" || game == config.GameBuild {
 		for _, t := range buildSaveTargets(cfg, st, fsutil.Home()) {
 			add(t)
@@ -150,6 +160,9 @@ func targets(cfg *config.Config, st *state.State, game string) []target {
 	}
 	return out
 }
+
+// PortSettingsDir is where this device keeps the settings of a port (by key) for every mod.
+func PortSettingsDir(key string) string { return filepath.Join(config.DataDir(), "port-settings", key) }
 
 // buildSaveTargets maps the save folders of the configured Build ports (docs/GAMES.md). The
 // ports keep one save folder for every mod, so the bridge swaps a package's saves in while it
@@ -214,10 +227,10 @@ func gameDirSaveTargets(cfg *config.Config, st *state.State, game, home string) 
 	return out
 }
 
-// yamagiHome is Yamagi Quake II's folder for settings and saves, chosen as it does itself: ~/.yq2
+// YamagiHome is Yamagi Quake II's folder for settings and saves, chosen as it does itself: ~/.yq2
 // when that exists, else (8.70 and later builds with XDG support) $XDG_DATA_HOME/YamagiQ2. Making
 // ~/.yq2 beside the second would move the player to an empty folder.
-func yamagiHome(home string) string {
+func YamagiHome(home string) string {
 	old := filepath.Join(home, ".yq2")
 	data := os.Getenv("XDG_DATA_HOME")
 	if data == "" {
@@ -257,7 +270,7 @@ func gameDirSaveFolders(cfg *config.Config, game, home, gd, gamedir string) []sa
 		if root := gameDirSaveFolder(game, home, gd, gamedir); root != "" && root != taken {
 			out = append(out, saveFolder{root, game + "/"})
 		} else if root != "" {
-			out = append(out, saveFolder{filepath.Join(yamagiHome(home), gamedir, "save"), game + "/"})
+			out = append(out, saveFolder{filepath.Join(YamagiHome(home), gamedir, "save"), game + "/"})
 		}
 	}
 	return out
@@ -270,7 +283,7 @@ func gameDirSaveFolder(game, home, gd, gamedir string) string {
 	switch game {
 	case config.GameQuake2:
 		cands = []string{
-			filepath.Join(yamagiHome(home), gamedir, "save"),
+			filepath.Join(YamagiHome(home), gamedir, "save"),
 			filepath.Join(home, ".var/app/org.yamagi.YamagiQ2/.yq2", gamedir, "save"),
 			filepath.Join(home, ".var/app/org.yamagi.YamagiQ2/data/YamagiQ2", gamedir, "save"),
 			filepath.Join(home, ".q2pro", gamedir, "save"),

@@ -247,7 +247,14 @@ func playQuake(cfg *config.Config, game, mod, portID string) int {
 	}
 	rec.Port = name
 	fmt.Println("Starting", strings.Join(cmd.Args, " "))
-	return runBetweenSaves(cfg, rec, cmd, game)
+	return runBetweenSaves(cfg, rec, func() (*exec.Cmd, error) {
+		// The sync before the start may have brought settings from another device.
+		if err := ctl.PrepareGamePlay(*cfg, st, game, mod, portID); err != nil {
+			return nil, err
+		}
+		c, _, err := ctl.GamePlayCommand(*cfg, st, game, mod, portID, fsutil.Home(), filepath.SplitList(os.Getenv("PATH")))
+		return c, err
+	}, game)
 }
 
 // playBuild syncs Build saves, runs the best port on a downloaded package, waits, and syncs again.
@@ -274,7 +281,7 @@ func playBuild(cfg *config.Config, mod, portID, mapName string) int {
 		return headlessSaves(cfg, "", "", config.GameBuild)
 	}
 	defer report(cfg)
-	return ctl.RunBetweenSavesWith(name, recorded(rec, cmd), syncSaves, swap, os.Stderr)
+	return ctl.RunBetweenSavesWith(name, recorded(rec, func() (*exec.Cmd, error) { return cmd, nil }), syncSaves, swap, os.Stderr)
 }
 
 // play runs couch-doom between two saves syncs. A failed sync (offline, say) never keeps the
@@ -287,11 +294,11 @@ func play(cfg *config.Config) int {
 	}
 	cmd := exec.Command(exe)
 	cmd.Dir = filepath.Dir(exe)
-	return runBetweenSaves(cfg, playlog.Play{Game: config.GameDoom, Title: "couch-doom", Port: "couch-doom"}, cmd, "")
+	return runBetweenSaves(cfg, playlog.Play{Game: config.GameDoom, Title: "couch-doom", Port: "couch-doom"}, func() (*exec.Cmd, error) { return cmd, nil }, "")
 }
 
 // runBetweenSaves syncs saves (of game; "" = both), runs cmd, and syncs saves again.
-func runBetweenSaves(cfg *config.Config, rec playlog.Play, cmd *exec.Cmd, game string) int {
+func runBetweenSaves(cfg *config.Config, rec playlog.Play, cmd func() (*exec.Cmd, error), game string) int {
 	syncSaves := func() int {
 		if cfg.ServerURL == "" || cfg.SavesToken == "" {
 			fmt.Println("Saves sync is not set up; skipped")
@@ -311,13 +318,21 @@ func report(cfg *config.Config) {
 	ctl.ReportPlays(ctx, *cfg)
 }
 
-// recorded starts cmd and keeps what it prints, so the window can show why a game failed. Steam
+// recorded starts what command returns and keeps what it prints, so the window can show why a game failed. Steam
 // goes on running behind its command, and couch-doom draws on the terminal it is started from:
 // their output is left alone.
-func recorded(rec playlog.Play, cmd *exec.Cmd) func() error {
-	cmd.Stdin = os.Stdin
+func recorded(rec playlog.Play, command func() (*exec.Cmd, error)) func() error {
 	capture := rec.Port != quake.SteamHalfLife && rec.Game != config.GameDoom
-	return func() error { return playlog.Open(config.DataDir()).Run(cmd, rec, capture, os.Stdout) }
+	return func() error {
+		l := playlog.Open(config.DataDir())
+		cmd, err := command()
+		if err != nil {
+			l.NotStarted(rec, err)
+			return err
+		}
+		cmd.Stdin = os.Stdin
+		return l.Run(cmd, rec, capture, os.Stdout)
+	}
 }
 
 // notStarted records a game that could not be started at all.

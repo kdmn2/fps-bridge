@@ -494,7 +494,7 @@ func (u *ui) gameDirRows(g string) []setRow {
 		}),
 		u.rowEditor("Extra arguments for every "+title+" launch", "", &gs.args),
 	)
-	return rows
+	return append(rows, u.portSettingsRows(g)...)
 }
 
 func (u *ui) buildRows() []setRow {

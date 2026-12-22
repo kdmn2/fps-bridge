@@ -13,7 +13,8 @@ type Launch struct {
 	Gamedir  string
 	BaseGame string // base game slug: quake, hipnotic, rogue
 	StartMap string
-	Extra    string // extra arguments, split on spaces
+	Extra    string   // extra arguments, split on spaces
+	Settings []string // arguments that run the player's settings for every mod, before Extra
 }
 
 func (l Launch) spec() *Spec {

@@ -31,7 +31,10 @@ const Marker = ".fps-bridge-install.json"
 // replaced by Marker the next time the bridge writes the gamedir.
 const LegacyMarker = ".doom-bridge-install.json"
 
-func isMarker(rel string) bool { return rel == Marker || rel == LegacyMarker }
+// (settingsFile is written at every start, see package portset: neither the player's nor the mod's.)
+func isMarker(rel string) bool { return rel == Marker || rel == LegacyMarker || rel == settingsFile }
+
+const settingsFile = "fps-bridge.cfg"
 
 // MaxTotal caps the unpacked size of one package (all of its zips together).
 var MaxTotal int64 = 16 << 30
@@ -432,6 +435,7 @@ func Remove(basedir, gamedir, packageID string) (kept []string, err error) {
 		os.Remove(dirs[i]) // fails, harmlessly, when not empty
 	}
 	os.Remove(filepath.Join(target, LegacyMarker))
+	os.Remove(filepath.Join(target, settingsFile))
 	if len(kept) == 0 {
 		os.Remove(filepath.Join(target, Marker))
 		return nil, os.Remove(target)

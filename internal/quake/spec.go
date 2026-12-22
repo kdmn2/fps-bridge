@@ -81,6 +81,7 @@ var Quake1 = Spec{
 				args = append(args, f)
 			}
 		}
+		args = append(args, l.Settings...)
 		args = append(args, strings.Fields(l.Extra)...)
 		if m := strings.TrimSpace(l.StartMap); m != "" && l.Gamedir != "" {
 			args = append(args, "+map", m)
@@ -128,6 +129,7 @@ var Quake2 = Spec{
 		if game != "" {
 			args = append(args, "+set", "game", game)
 		}
+		args = append(args, l.Settings...)
 		args = append(args, strings.Fields(l.Extra)...)
 		if m := strings.TrimSpace(l.StartMap); m != "" && l.Gamedir != "" {
 			args = append(args, "+map", m)
@@ -161,6 +163,7 @@ var HalfLife = Spec{
 		if game != "" {
 			args = append(args, "-game", game)
 		}
+		args = append(args, l.Settings...)
 		args = append(args, strings.Fields(l.Extra)...)
 		if m := strings.TrimSpace(l.StartMap); m != "" && l.Gamedir != "" {
 			args = append(args, "+map", m)

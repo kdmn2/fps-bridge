@@ -598,3 +598,28 @@ func TestSaveSyncSaysWhatItFound(t *testing.T) {
 		}
 	}
 }
+
+// The settings for every mod travel between devices like a save, per port.
+func TestPortSettingsSync(t *testing.T) {
+	srv := newFake()
+	d, root := setup(t, "legion")
+	d.API = srv
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "a"))
+	d.Cfg.Settings(config.GameQuake2).Ports = []quake.Port{{Name: "Yamagi Quake II", Path: fakePort(t, root, "yquake2")}}
+	write(t, filepath.Join(PortSettingsDir("yamagi-quake-ii"), "defaults.cfg"), "set sensitivity \"7\"\n")
+	if _, err := Sync(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+	if f := srv.files["legion|engine/yamagi-quake-ii|defaults.cfg"]; f == nil {
+		t.Fatalf("not uploaded: %v", srv.files)
+	}
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "b")) // another device
+	d.State.Saves = nil
+	if _, err := Sync(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(PortSettingsDir("yamagi-quake-ii"), "defaults.cfg")); !strings.Contains(got, "sensitivity") {
+		t.Fatalf("not brought here: %q", got)
+	}
+}
