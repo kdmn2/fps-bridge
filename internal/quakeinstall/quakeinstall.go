@@ -195,7 +195,7 @@ func Install(basedir, gamedir string, srcs []Source, o Options) ([]string, error
 				return nil
 			}
 			rel = filepath.ToSlash(rel)
-			if !isMarker(rel) && !ours[rel] {
+			if !isMarker(rel) && !ours[rel] && !helperLink(p, d, rel, ours) {
 				keep = append(keep, rel)
 			}
 			return nil
@@ -264,6 +264,29 @@ func entryPath(name string) (string, error) {
 	return n, nil
 }
 
+var numberedPak = regexp.MustCompile(`(?i)^pak[0-9]+\.pak$`)
+
+// EngineName is the name a mod's file is installed under. The engines ask for "pak9.pak" in lower
+// case, which Linux tells from the "Pak9.pak" of a mod made on Windows (Yamagi Quake II then skips
+// it as a numbered pak and as any other one): such paks get the name the engine looks for.
+func EngineName(rel string) string {
+	if numberedPak.MatchString(rel) {
+		return strings.ToLower(rel)
+	}
+	return rel
+}
+
+// helperLink reports a link in a mod's folder that only gives one of its paks another name: made
+// by the bridge (quake.NumberPaks) or by hand to get around the pak's name. It is not the player's
+// data: an install makes such names itself, and the link would be left pointing at nothing.
+func helperLink(p string, d fs.DirEntry, rel string, ours map[string]bool) bool {
+	if d.Type()&fs.ModeSymlink == 0 || !numberedPak.MatchString(rel) {
+		return false
+	}
+	to, err := os.Readlink(p)
+	return err == nil && ours[filepath.ToSlash(filepath.Clean(to))]
+}
+
 func hasPrefixFold(s, prefix string) bool {
 	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }
@@ -313,6 +336,7 @@ func extractZip(s Source, stage string, budget *int64, installed map[string]stri
 		if s.InstallDir != "" {
 			rel = path.Join(s.InstallDir, rel)
 		}
+		rel = EngineName(rel)
 		if f.UncompressedSize64 > uint64(*budget) {
 			return fmt.Errorf("%s: unpacked files would exceed %d bytes", s.Name, MaxTotal)
 		}

@@ -394,6 +394,9 @@ func quakeUpToDate(prior state.QuakePackage, basedir string, pl *quakePlan) bool
 		return false
 	}
 	for _, f := range prior.Files {
+		if quakeinstall.EngineName(f) != f {
+			return false // installed by an older bridge under a name the engine does not find
+		}
 		if !fsutil.Exists(filepath.Join(dir, filepath.FromSlash(f))) {
 			return false
 		}

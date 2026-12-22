@@ -185,7 +185,7 @@ func buildSaveTargets(cfg *config.Config, st *state.State, home string) []target
 
 // gameDirSaveTargets maps the save folders of each installed Quake II or Half-Life package onto
 // its package scope (docs/GAMES.md): Quake II keeps saves in <user folder>/<gamedir>/save
-// (Yamagi ~/.yq2, Q2PRO ~/.q2pro) or <gamedir>/save, Half-Life in <gamedir>/SAVE. The whole save
+// (Yamagi ~/.yq2 or $XDG_DATA_HOME/YamagiQ2, Q2PRO ~/.q2pro) or <gamedir>/save, Half-Life in <gamedir>/SAVE. The whole save
 // tree is synced; the first folder that exists wins, so each package maps one folder. vkQuake2's
 // saves are kept apart (see gameDirSaveFolders).
 func gameDirSaveTargets(cfg *config.Config, st *state.State, game, home string) []target {
@@ -211,6 +211,21 @@ func gameDirSaveTargets(cfg *config.Config, st *state.State, game, home string) 
 		}
 	}
 	return out
+}
+
+// yamagiHome is Yamagi Quake II's folder for settings and saves, chosen as it does itself: ~/.yq2
+// when that exists, else (8.70 and later builds with XDG support) $XDG_DATA_HOME/YamagiQ2. Making
+// ~/.yq2 beside the second would move the player to an empty folder.
+func yamagiHome(home string) string {
+	old := filepath.Join(home, ".yq2")
+	data := os.Getenv("XDG_DATA_HOME")
+	if data == "" {
+		data = filepath.Join(home, ".local", "share")
+	}
+	if xdg := filepath.Join(data, "YamagiQ2"); !fsutil.Exists(old) && fsutil.Exists(xdg) {
+		return xdg
+	}
+	return old
 }
 
 type saveFolder struct{ root, prefix string }
@@ -241,7 +256,7 @@ func gameDirSaveFolders(cfg *config.Config, game, home, gd, gamedir string) []sa
 		if root := gameDirSaveFolder(game, home, gd, gamedir); root != "" && root != taken {
 			out = append(out, saveFolder{root, game + "/"})
 		} else if root != "" {
-			out = append(out, saveFolder{filepath.Join(home, ".yq2", gamedir, "save"), game + "/"})
+			out = append(out, saveFolder{filepath.Join(yamagiHome(home), gamedir, "save"), game + "/"})
 		}
 	}
 	return out
@@ -254,8 +269,9 @@ func gameDirSaveFolder(game, home, gd, gamedir string) string {
 	switch game {
 	case config.GameQuake2:
 		cands = []string{
-			filepath.Join(home, ".yq2", gamedir, "save"),
+			filepath.Join(yamagiHome(home), gamedir, "save"),
 			filepath.Join(home, ".var/app/org.yamagi.YamagiQ2/.yq2", gamedir, "save"),
+			filepath.Join(home, ".var/app/org.yamagi.YamagiQ2/data/YamagiQ2", gamedir, "save"),
 			filepath.Join(home, ".q2pro", gamedir, "save"),
 			filepath.Join(gd, "save"),
 		}
@@ -266,7 +282,7 @@ func gameDirSaveFolder(game, home, gd, gamedir string) string {
 	}
 	root := cands[len(cands)-1]
 	if game == config.GameQuake2 {
-		root = cands[0] // Yamagi, the preferred port, writes to ~/.yq2
+		root = cands[0] // Yamagi, the preferred port
 	}
 	for _, c := range cands {
 		if fsutil.Exists(c) {

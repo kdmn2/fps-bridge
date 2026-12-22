@@ -547,3 +547,24 @@ func TestVkQuake2SavesAreApart(t *testing.T) {
 		}
 	}
 }
+
+// Yamagi uses ~/.yq2 when it exists, else its XDG folder; the bridge must not create the first
+// beside the second.
+func TestYamagiSaveFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", "")
+	gd := filepath.Join(home, "q2", "supstat")
+	root := func() string { return gameDirSaveFolder(config.GameQuake2, home, gd, "supstat") }
+	old, xdg := filepath.Join(home, ".yq2"), filepath.Join(home, ".local/share/YamagiQ2")
+	if got := root(); got != filepath.Join(old, "supstat", "save") {
+		t.Fatalf("nothing there yet: %s", got)
+	}
+	os.MkdirAll(filepath.Join(xdg, "baseq2"), 0o755)
+	if got := root(); got != filepath.Join(xdg, "supstat", "save") {
+		t.Fatalf("XDG: %s", got)
+	}
+	os.MkdirAll(old, 0o755)
+	if got := root(); got != filepath.Join(old, "supstat", "save") {
+		t.Fatalf("~/.yq2 wins when it exists: %s", got)
+	}
+}

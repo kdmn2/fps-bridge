@@ -326,3 +326,37 @@ func TestRemoveTakesNumberedPakLinks(t *testing.T) {
 		t.Fatal("folder left behind")
 	}
 }
+
+// Stroggos Supply Station ships supstat/Pak9.pak: engines on Linux only find pak9.pak. Installing
+// again repairs a copy made by an older bridge, also with a link the player made to help.
+func TestPaksGetTheNameTheEngineFinds(t *testing.T) {
+	tmp := t.TempDir()
+	base := filepath.Join(tmp, "q2")
+	gd := filepath.Join(base, "supstat")
+	os.MkdirAll(gd, 0o755)
+	z := writeZip(t, tmp, "sup.zip", member{name: "supstat/Pak9.pak", body: "PAK"}, member{name: "supstat/Extra.pak", body: "X"},
+		member{name: "supstat/docs/Pak1.pak", body: "D"})
+	src := []Source{{Zip: z, Name: "sup.zip", Root: "supstat"}}
+
+	os.WriteFile(filepath.Join(gd, "Pak9.pak"), []byte("PAK"), 0o644)
+	os.WriteFile(filepath.Join(gd, "config.cfg"), []byte("MINE"), 0o644)
+	os.WriteFile(filepath.Join(gd, Marker), []byte(`{"packageId":"p","package_id":"p","files":["Pak9.pak"]}`), 0o644)
+	if err := os.Symlink("Pak9.pak", filepath.Join(gd, "pak9.pak")); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		files, err := Install(base, "supstat", src, Options{PackageID: "p"})
+		if err != nil || strings.Join(files, ",") != "Extra.pak,docs/Pak1.pak,pak9.pak" {
+			t.Fatalf("installed %v %v", files, err)
+		}
+		if st, err := os.Lstat(filepath.Join(gd, "pak9.pak")); err != nil || !st.Mode().IsRegular() {
+			t.Fatalf("pak9.pak: %v %v", st, err)
+		}
+		if readFile(t, filepath.Join(gd, "pak9.pak")) != "PAK" || readFile(t, filepath.Join(gd, "config.cfg")) != "MINE" {
+			t.Fatal("contents")
+		}
+		if _, err := os.Lstat(filepath.Join(gd, "Pak9.pak")); err == nil {
+			t.Fatal("old name left behind")
+		}
+	}
+}
