@@ -107,7 +107,8 @@ type ui struct {
 	updBtn   widget.Clickable
 	laterBtn widget.Clickable
 
-	crash crashState // the last game, when it failed
+	pictures map[string]*pictureOp // Play list pictures by file
+	crash    crashState            // the last game, when it failed
 
 	// packages sent to this device from the server's pages
 	sent                 []bmm.SentPackage

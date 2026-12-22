@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"fps-bridge/internal/bmm"
 	"fps-bridge/internal/build"
@@ -40,7 +41,8 @@ type LibraryItem struct {
 	ID         string
 	Title      string
 	Game       string
-	Downloaded bool // on this device now
+	Downloaded bool               // on this device now
+	Picture    *bmm.ScreenshotRef // the package's main image, nil without one
 }
 
 // IsPackageChoice reports whether an entry of a library choice is a single package.
@@ -162,7 +164,7 @@ func withItems(lib []LibraryCollection, cols []bmm.Collection, pkgs map[string]b
 		if t == "" {
 			t = id
 		}
-		return LibraryItem{ID: id, Title: t, Game: p.Family, Downloaded: have(p.Family, id)}
+		return LibraryItem{ID: id, Title: t, Game: p.Family, Downloaded: have(p.Family, id), Picture: p.Picture}
 	}
 	for i := range lib {
 		lib[i].Items = nil
@@ -391,6 +393,12 @@ type PlayItem struct {
 	Ready   bool   // false: Problem says why it cannot start
 	Problem string
 	Note    string // something to know that does not keep it from starting
+	// Last and Seconds are the last play and the time played, on every device the server knows.
+	Last     time.Time
+	Seconds  int
+	Failed   bool   // the last play ended with an error
+	Picture  string // file with the package's picture, "" without one
+	Continue bool   // the item played last, listed again at the top
 }
 
 // PlayItems lists what can be started across the shown games, by title within each game.
@@ -466,6 +474,13 @@ func (c *Controller) PlayItems() []PlayItem {
 			return strings.ToLower(items[i].Title) < strings.ToLower(items[j].Title)
 		})
 		out = append(out, items...)
+	}
+	totals := playTotals()
+	for i := range out {
+		it := &out[i]
+		t := totals[it.Game+"|"+it.ID]
+		it.Last, it.Seconds, it.Failed = t.Last, t.Seconds, t.Failed
+		it.Picture = PictureOf(it.ID)
 	}
 	return out
 }

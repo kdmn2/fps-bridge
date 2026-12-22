@@ -69,7 +69,7 @@ func TestLibraryItemsOtherAndSinglePackages(t *testing.T) {
 	if len(lib) != 2 || !lib[1].Other || lib[1].CollectionID != "other" {
 		t.Fatalf("library = %+v", lib)
 	}
-	if it := lib[0].Items; len(it) != 2 || it[0] != (LibraryItem{"pkg_q1", "Q one", "quake", true}) || it[1].Game != "doom" {
+	if it := lib[0].Items; len(it) != 2 || it[0] != (LibraryItem{"pkg_q1", "Q one", "quake", true, nil}) || it[1].Game != "doom" {
 		t.Fatalf("items = %+v", it)
 	}
 	if it := lib[1].Items; len(it) != 2 || it[0].ID != "pkg_q3" || it[1].ID != "pkg_q2" || lib[1].Games["quake"] != 2 {

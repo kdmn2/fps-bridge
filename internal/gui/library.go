@@ -92,6 +92,7 @@ func (u *ui) refresh() {
 		defer cancel()
 		lib, err := u.c.Library(ctx)
 		sent, _ := u.c.SentPackages(ctx)
+		u.c.UpdatePlayTotals(ctx)
 		sel := map[string]bool{}
 		for _, id := range u.c.SelectedAll() {
 			sel[id] = true
@@ -114,8 +115,21 @@ func (u *ui) refresh() {
 				u.checked, u.loaded = sel, true
 			}
 			u.takeSent(sent)
+			u.play = u.c.PlayItems() // with the play times just fetched
 		}
 		u.w.Invalidate()
+		if err == nil {
+			pctx, pcancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer pcancel()
+			if u.c.UpdatePictures(pctx, lib) {
+				pending <- func() {
+					if gen == u.gen {
+						u.play = u.c.PlayItems()
+					}
+				}
+				u.w.Invalidate()
+			}
+		}
 	}()
 }
 
@@ -140,6 +154,12 @@ func (u *ui) visiblePlay() []ctl.PlayItem {
 		if u.filter == "" || p.Game == u.filter {
 			out = append(out, p)
 		}
+	}
+	// What was played last comes first too, to go on with one press.
+	if last := ctl.Continue(out); last != nil && len(out) > 1 {
+		again := *last
+		again.Continue = true
+		out = append([]ctl.PlayItem{again}, out...)
 	}
 	return out
 }
@@ -691,7 +711,12 @@ func (u *ui) playPanel(gtx layout.Context, busy bool) layout.Dimensions {
 		}
 		return u.list(&u.playList).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
 			p := items[i]
-			b := u.clk("play:" + p.Game + ":" + p.ID)
+			key := "play:"
+			title := p.Title
+			if p.Continue {
+				key, title = "continue:", "Continue: "+title
+			}
+			b := u.clk(key + p.Game + ":" + p.ID)
 			for b.Clicked(gtx) {
 				if !busy { // A on a focused button arrives even while the list is disabled
 					u.playItem(p)
@@ -700,6 +725,16 @@ func (u *ui) playPanel(gtx layout.Context, busy bool) layout.Dimensions {
 			sub := p.Sub
 			if !p.Ready && p.Problem != "" {
 				sub = p.Problem
+			}
+			if !p.Last.IsZero() {
+				when := "last played " + ago(p.Last, time.Now())
+				if p.Failed {
+					when = "stopped with an error " + ago(p.Last, time.Now())
+				}
+				sub += " · " + when
+				if p.Seconds >= 60 {
+					sub += ", " + duration(p.Seconds) + " in all"
+				}
 			}
 			note := layout.Rigid(layout.Spacer{}.Layout)
 			if p.Note != "" {
@@ -710,6 +745,7 @@ func (u *ui) playPanel(gtx layout.Context, busy bool) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					return layout.Inset{Top: u.dp(8), Bottom: u.dp(8), Left: u.dp(12), Right: u.dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.picture(gtx, p.Picture) }),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.badge(gtx, p.Game) }),
 							layout.Rigid(layout.Spacer{Width: u.dp(12)}.Layout),
 							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -718,7 +754,7 @@ func (u *ui) playPanel(gtx layout.Context, busy bool) layout.Dimensions {
 									c = red
 								}
 								return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-									layout.Rigid(u.label(p.Title, u.theme.fg, 18)),
+									layout.Rigid(u.label(title, u.theme.fg, 18)),
 									layout.Rigid(u.label(sub, c, 14)), note)
 							}),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
