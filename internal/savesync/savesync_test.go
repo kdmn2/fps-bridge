@@ -568,3 +568,33 @@ func TestYamagiSaveFolder(t *testing.T) {
 		t.Fatalf("~/.yq2 wins when it exists: %s", got)
 	}
 }
+
+func TestSaveSyncSaysWhatItFound(t *testing.T) {
+	srv := newFake()
+	d, root := setup(t, "legion")
+	d.API = srv
+	home := filepath.Join(root, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", "")
+	q2 := filepath.Join(root, "q2")
+	d.Cfg.Settings(config.GameQuake2).BaseDir = q2
+	d.State.Quake = map[string]state.QuakePackage{"pkg_n": {Game: "quake2", Title: "NailBomb", BaseDir: q2, Gamedir: "nailbomb"}}
+	write(t, filepath.Join(q2, "nailbomb", "pak0.pak"), "x")
+	write(t, filepath.Join(q2, "baseq2", "pak0.pak"), "x")
+	yq2 := filepath.Join(home, ".local/share/YamagiQ2")
+	write(t, filepath.Join(yq2, "nailbomb", "save", "save0", "game.ssv"), "a")
+	write(t, filepath.Join(yq2, "nailbomb", "save", "save0", "server.ssv"), "b")
+	write(t, filepath.Join(yq2, "baseq2", "save", "save0", "game.ssv"), "c")
+	var logs []string
+	d.Log = func(m string) { logs = append(logs, m) }
+	for i, up := range []int{3, 0} {
+		logs = nil
+		res, err := Sync(context.Background(), d)
+		if err != nil || res.Uploaded != up || res.Local != 3 {
+			t.Fatalf("sync %d: %+v %v", i, res, err)
+		}
+		if !strings.Contains(strings.Join(logs, "\n"), "NailBomb 2, Quake II (baseq2) 1") {
+			t.Fatalf("log = %q", logs)
+		}
+	}
+}

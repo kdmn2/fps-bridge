@@ -792,6 +792,8 @@ func (u *ui) statusLine(job ctl.Job) layout.Widget {
 		return u.label("Working…", muted, 16)
 	case job.Error != "":
 		return u.label(job.Error, red, 15)
+	case job.Finished && job.Summary != "":
+		return u.label(job.Summary, green, 16)
 	case job.Finished:
 		return u.label(fmt.Sprintf("Done: %d synced, %d skipped.", job.Synced, job.Skipped), green, 16)
 	}

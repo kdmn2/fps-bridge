@@ -49,6 +49,7 @@ type Deps struct {
 
 type Result struct {
 	Uploaded, Downloaded, Conflicts, Unchanged int
+	Local                                      int // save files found on this device
 	Warnings                                   []string
 }
 
@@ -469,6 +470,47 @@ type localFile struct {
 	mod              time.Time
 }
 
+// foundSummary lists whose save files were found, with their number ("NailBomb 22, Zer0 Signal 4"),
+// so a sync with nothing new still shows that it saw them.
+func foundSummary(st *state.State, local map[string]localFile) string {
+	count := map[string]int{}
+	for _, f := range local {
+		count[scopeTitle(st, f.scope)]++
+	}
+	names := make([]string, 0, len(count))
+	for n := range count {
+		names = append(names, n)
+	}
+	sort.Slice(names, func(i, j int) bool { return strings.ToLower(names[i]) < strings.ToLower(names[j]) })
+	for i, n := range names {
+		names[i] = fmt.Sprintf("%s %d", n, count[n])
+	}
+	return strings.Join(names, ", ")
+}
+
+// scopeTitle names a scope for people: a package's title, "Quake II (baseq2)", or the port's key.
+func scopeTitle(st *state.State, scope string) string {
+	kind, id, _ := strings.Cut(scope, "/")
+	if kind == "package" {
+		if p, ok := st.Quake[id]; ok && p.Title != "" {
+			return p.Title
+		}
+		if p, ok := st.Build[id]; ok && p.Title != "" {
+			return p.Title
+		}
+		if t, _ := st.Packages[id].Preset["name"].(string); t != "" {
+			return t
+		}
+		return id
+	}
+	for _, g := range []string{config.GameQuake2, config.GameQuake, config.GameHalfLife} {
+		if folder, ok := strings.CutPrefix(id, g+"-"); ok {
+			return config.GameTitle(g) + " (" + folder + ")"
+		}
+	}
+	return id
+}
+
 func skipName(name string) bool {
 	return strings.HasPrefix(name, ".") || strings.Contains(name, ".tmp") ||
 		strings.Contains(name, ".conflict-") || strings.Contains(name, ".before-pull-")
@@ -604,6 +646,10 @@ func Sync(ctx context.Context, d Deps) (*Result, error) {
 				local[baseKey(f.scope, f.path)] = f
 			}
 		}
+	}
+	res.Local = len(local)
+	if sum := foundSummary(d.State, local); sum != "" {
+		d.logf("Save files on this device: %s", sum)
 	}
 	keys := map[string]bool{}
 	for k := range local {

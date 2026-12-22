@@ -34,6 +34,7 @@ type Job struct {
 	Error    string   `json:"error,omitempty"`
 	Synced   int      `json:"synced"`
 	Skipped  int      `json:"skipped"`
+	Summary  string   `json:"summary,omitempty"` // what a saves sync did, in words
 }
 
 type Controller struct {
@@ -348,6 +349,9 @@ func (c *Controller) StartSaves(pullFrom string) error {
 				}
 				j.Log = append(j.Log, fmt.Sprintf("Saves: %d uploaded, %d downloaded, %d conflict(s), %d unchanged",
 					res.Uploaded, res.Downloaded, res.Conflicts, res.Unchanged))
+				if pullFrom == "" {
+					j.Summary = savesSummary(res)
+				}
 			}
 			if err != nil {
 				j.Error = err.Error()
@@ -355,6 +359,36 @@ func (c *Controller) StartSaves(pullFrom string) error {
 		})
 	}()
 	return nil
+}
+
+// savesSummary is the status line after a saves sync. The bridge already syncs when a game closes,
+// so pressing Sync saves mostly finds nothing new: it says so, rather than "0 synced".
+func savesSummary(r *savesync.Result) string {
+	files := func(n int) string {
+		if n == 1 {
+			return "1 file"
+		}
+		return fmt.Sprintf("%d files", n)
+	}
+	var parts []string
+	if r.Uploaded > 0 {
+		parts = append(parts, files(r.Uploaded)+" sent to the server")
+	}
+	if r.Downloaded > 0 {
+		parts = append(parts, files(r.Downloaded)+" fetched from the server")
+	}
+	if r.Conflicts > 0 {
+		parts = append(parts, files(r.Conflicts)+" changed on both sides (see the log)")
+	}
+	switch {
+	case len(parts) > 0:
+		return "Saves: " + strings.Join(parts, ", ") + "."
+	case len(r.Warnings) > 0:
+		return "Saves: not everything could be synced (see the log)."
+	case r.Local == 0:
+		return "Saves: no save files found on this device."
+	}
+	return "Saves: nothing new, " + files(r.Local) + " here already on the server."
 }
 
 // UpdateLauncherEntries writes the per-source-port launcher files and lists them in couch-doom,

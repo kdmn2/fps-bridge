@@ -264,8 +264,8 @@ func (u *ui) checkSaves() {
 				var parts []string
 				for _, d := range devs {
 					s := fmt.Sprintf("%s (%d files", d.DeviceID, d.FileCount)
-					if len(d.LastUploadAt) >= 16 {
-						s += ", last upload " + strings.Replace(d.LastUploadAt[:16], "T", " ", 1)
+					if t, err := time.Parse(time.RFC3339, d.LastUploadAt); err == nil {
+						s += ", last upload " + t.Local().Format("2006-01-02 15:04")
 					}
 					parts = append(parts, s+")")
 				}
