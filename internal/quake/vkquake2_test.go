@@ -56,12 +56,12 @@ func TestVkQuake2IsFoundAndStarted(t *testing.T) {
 		if err != nil || cmd.Dir != base {
 			t.Fatalf("command = %+v %v", cmd, err)
 		}
-		if got := strings.Join(cmd.Args[1:], " "); got != "+set cddir ../../opt/vkquake2 +set game sltrship +map slot1" {
+		if got := strings.Join(cmd.Args[1:], " "); got != "+set vk_vsync 1 +set cddir ../../opt/vkquake2 +set game sltrship +map slot1" {
 			t.Fatalf("%s args = %s", p.Name, got)
 		}
 	}
 	// The game data was copied into the port's own folder.
-	if got := (Launch{Spec: &Quake2, BaseDir: dir, Gamedir: "m"}).ArgsFor(Port{Name: VkQuake2, Path: link}); strings.Join(got, " ") != "+set game m" {
+	if got := (Launch{Spec: &Quake2, BaseDir: dir, Gamedir: "m"}).ArgsFor(Port{Name: VkQuake2, Path: link}); strings.Join(got, " ") != "+set vk_vsync 1 +set game m" {
 		t.Fatalf("own folder args = %v", got)
 	}
 

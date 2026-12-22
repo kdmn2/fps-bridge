@@ -102,7 +102,8 @@ keep working:
 
 Quake II mods without a start map on the server start at the first level found in their own files.
 vkQuake2 runs with its own folder as `cddir` and gets `pakN.pak` links for a mod's oddly named paks
-(it reads pak0 to pak9 only); its saves are kept apart from the other ports', which cannot read them.
+(it reads pak0 to pak9 only). It starts with vsync on, because without it vkQuake2 1.5.10 crashes on
+Mesa drivers (Intel, AMD); its saves are kept apart from the other ports', which cannot read them.
 
 ## Quake
 

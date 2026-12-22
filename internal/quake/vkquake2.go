@@ -16,7 +16,10 @@ import (
 //   - it loads its game library from "<current folder>/<search path>/gamex64.so", and only its own
 //     folder has one, so it runs in the Quake II folder with its own folder as cddir, relative;
 //   - "+set" takes no value with a space, as in Steam's "Quake 2" (hence the relative path);
-//   - it reads pak0.pak to pak9.pak only (see NumberPaks).
+//   - it reads pak0.pak to pak9.pak only (see NumberPaks);
+//   - without vsync it crashes on the first frames ("Received signal 11") with Mesa drivers: it
+//     has room for 3 swapchain images and Mesa makes 4 for that mode (1.5.10 and later sources,
+//     vk_renderFinishedSemaphores). With vsync Mesa makes 3.
 const VkQuake2 = "vkQuake2"
 
 // IsVkQuake2 reports whether the port is vkQuake2, whatever name it was saved under: its program
@@ -60,16 +63,18 @@ func realPath(p string) string {
 }
 
 // vkQuake2Args puts the port's own folder second in the search path; the Quake II folder is the
-// current folder (see Launch.Command), which is its default basedir.
+// current folder (see Launch.Command), which is its default basedir. The user's extra arguments
+// come later, so they can turn vsync off again.
 func vkQuake2Args(p Port, baseDir string) []string {
+	args := []string{"+set", "vk_vsync", "1"}
 	rel, err := filepath.Rel(realPath(baseDir), filepath.Dir(realPath(p.Path)))
 	if err != nil || rel == "." {
-		return nil // the game data was put into the port's own folder
+		return args // the game data was put into the port's own folder
 	}
 	if strings.ContainsAny(rel, " \t") {
 		rel = `"` + rel + `"`
 	}
-	return []string{"+set", "cddir", rel}
+	return append(args, "+set", "cddir", rel)
 }
 
 // VkQuake2SaveDir is where the port keeps the saves of the game folder gd (named gamedir). The
