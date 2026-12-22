@@ -101,7 +101,7 @@ var Quake2 = Spec{
 	ID: "quake2", Title: "Quake II", BaseFolder: "baseq2", IdentFile: "pak0.pak",
 	Folders: q2Folders,
 	ports: []knownPort{
-		qport("Yamagi Quake II", `yquake2|quake2|yamagi-quake2`, "org.yamagi.YamagiQ2"),
+		qport("Yamagi Quake II", `yquake2|quake2|yamagi[-_. ]?quake[-_. ]?(2|ii)`, "org.yamagi.YamagiQ2"),
 		qport("Q2PRO", `q2pro`, ""),
 		qport("KMQuake2", `kmquake2|kmq2`, ""),
 		qport(VkQuake2, `vkquake2`, ""), // also a program named quake2: see portName

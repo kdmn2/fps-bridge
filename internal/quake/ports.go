@@ -22,7 +22,7 @@ type knownPort struct {
 }
 
 func qport(name, filePattern, flatpak string) knownPort {
-	return knownPort{name, regexp.MustCompile(`^(` + filePattern + `)([-_.]?v?[0-9][-_.0-9a-z]*)?([-_.](linux64|linux|x86_64|amd64|x64|64))*(\.appimage|\.x86_64)?$`), flatpak}
+	return knownPort{name, regexp.MustCompile(`^(` + filePattern + `)([-_.]?v?[0-9][-_.0-9a-z]*)?([-_.](anylinux|linux64|linux|x86_64|amd64|x64|64))*(\.appimage|\.x86_64)?$`), flatpak}
 }
 
 // Port is a Quake source port: a program, or a Flatpak run through the flatpak command.
