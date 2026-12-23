@@ -57,7 +57,7 @@ Go 1.26. Releases: `scripts/release.sh vX.Y.Z` (needs `gh` and Docker), which pu
 - Games: `internal/quake/spec.go` (Quake, Quake II, Half-Life: folders, ports, arguments) and `internal/build` (Build games: data files, ZIP inspection, port arguments). Design: the server's `docs/GAMES.md`.
 - A re-sync keeps the files a game wrote (saves, `config.cfg`, screenshots); saves are never deleted on the server.
 
-## Branch v2
+## Window and port settings (since v0.18.0)
 
 The new window (sections along the top, `internal/gui/shell.go`, `play.go`, `games.go`, `portpage.go`, `style.go`) and
 the settings editor (`internal/portset`: `scheme.go` knows a port's variables, `editor.go` stores and applies them).
