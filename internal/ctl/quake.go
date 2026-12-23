@@ -151,9 +151,7 @@ func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID, home
 	if err != nil {
 		return nil, "", err
 	}
-	if _, ok := portset.Kept(*p); ok && l.Gamedir != "" {
-		l.Settings = []string{"+exec", portset.RunFile} // written by PrepareGamePlay
-	}
+	l.Settings = portset.Args(*p, l.Gamedir) // the file it names is written by PrepareGamePlay
 	cmd, err := l.Command(*p)
 	if err != nil {
 		return nil, "", err
@@ -176,7 +174,7 @@ func PrepareGamePlay(cfg config.Config, st *state.State, game, mod, portID strin
 	if err != nil {
 		return err
 	}
-	if _, err := portset.Apply(*p, filepath.Join(m.BaseDir, m.Gamedir)); err != nil {
+	if err := portset.Apply(*p, filepath.Join(m.BaseDir, m.Gamedir)); err != nil {
 		return fmt.Errorf("your settings for every mod: %w", err)
 	}
 	if !p.IsVkQuake2() {
@@ -346,4 +344,22 @@ func (c *Controller) GameBaseDirs(game string) []string {
 		}
 	}
 	return out
+}
+
+// WatchSettings notes the settings a game starts with, so the window can ask afterwards what the
+// ones changed in its menu are for. Nil when there is nothing to compare (couch-quake).
+func WatchSettings(cfg config.Config, st *state.State, game, mod, portID string) *portset.Watch {
+	gamedir, title, wants := "", config.GameTitle(game), ""
+	if mod != "" {
+		m, err := FindGameMod(st, game, cfg.For(game).BaseDir, mod)
+		if err != nil {
+			return nil
+		}
+		gamedir, title, wants = m.Gamedir, m.Title, m.Port
+	}
+	p, err := modPort(cfg, game, wants, portID)
+	if err != nil {
+		return nil
+	}
+	return portset.NewWatch(&cfg, game, *p, gamedir, title, fsutil.Home())
 }

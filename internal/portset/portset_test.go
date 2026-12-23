@@ -41,60 +41,242 @@ sensitivity "3"` + "\r\n"
 	}
 }
 
-func TestTakeAndApply(t *testing.T) {
+// device is a pretend home with Quake II, two mods and Yamagi Quake II.
+type device struct {
+	t               *testing.T
+	home, base, yq2 string
+	cfg             *config.Config
+	st              *state.State
+	port            quake.Port
+}
+
+func newDevice(t *testing.T) *device {
 	home := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
 	t.Setenv("XDG_CONFIG_HOME", "")
-	base := filepath.Join(home, "q2")
-	yq2 := filepath.Join(home, "data", "YamagiQ2")
-	port := quake.Port{Name: "Yamagi Quake II", Path: "/usr/bin/yquake2"}
-	write := func(p, body string, age time.Duration) {
-		t.Helper()
-		os.MkdirAll(filepath.Dir(p), 0o755)
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		at := time.Now().Add(-age)
-		os.Chtimes(p, at, at)
-	}
-	cfg := &config.Config{}
-	cfg.Settings(config.GameQuake2).BaseDir = base
-	st := &state.State{Quake: map[string]state.QuakePackage{
-		"n": {Game: "quake2", Title: "NailBomb", BaseDir: base, Gamedir: "nailbomb"},
-		"z": {Game: "quake2", Title: "Zer0 Signal", BaseDir: base, Gamedir: "zer0"},
+	d := &device{t: t, home: home, base: filepath.Join(home, "q2"), yq2: filepath.Join(home, "data", "YamagiQ2"),
+		cfg: &config.Config{}, port: quake.Port{Name: "Yamagi Quake II", Path: "/usr/bin/yquake2"}}
+	d.cfg.Settings(config.GameQuake2).BaseDir = d.base
+	d.st = &state.State{Quake: map[string]state.QuakePackage{
+		"n": {Game: "quake2", Title: "NailBomb", BaseDir: d.base, Gamedir: "nailbomb"},
+		"z": {Game: "quake2", Title: "Zer0 Signal", BaseDir: d.base, Gamedir: "zer0"},
 	}}
-	if _, err := Take(cfg, st, "quake2", port, home); err != ErrNoConfig {
+	os.MkdirAll(filepath.Join(d.base, "zer0"), 0o755)
+	os.MkdirAll(d.yq2, 0o755)
+	return d
+}
+
+func (d *device) config(gamedir, body string, age time.Duration) {
+	d.t.Helper()
+	p := filepath.Join(d.yq2, gamedir, "config.cfg")
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		d.t.Fatal(err)
+	}
+	at := time.Now().Add(-age)
+	os.Chtimes(p, at, at)
+}
+
+func (d *device) edit() *Editor { return Edit(d.cfg, d.st, "quake2", d.port, d.home) }
+
+func (d *device) must(err error) {
+	d.t.Helper()
+	if err != nil {
+		d.t.Fatal(err)
+	}
+}
+
+// run is what the mod gets at its next start: the arguments and the file they name.
+func (d *device) run(gamedir string) (args, file string) {
+	d.t.Helper()
+	mod := filepath.Join(d.base, gamedir)
+	d.must(Apply(d.port, mod))
+	b, _ := os.ReadFile(filepath.Join(mod, RunFile))
+	return strings.Join(Args(d.port, gamedir), " "), string(b)
+}
+
+func (d *device) setting(name string) *Setting { return SchemeFor(d.port).Setting(name) }
+
+const played = "unbindall\nbind w \"+forward\"\nbind MOUSE1 \"+attack\"\nbind TRIG_RIGHT \"+attack\"\nbind 3 \"use Super Shotgun\"\n" +
+	"set sensitivity \"7\"\nset r_mode \"5\"\nset r_vsync \"0\"\nset name \"kid\"\n"
+
+func TestCopyLastAndApply(t *testing.T) {
+	d := newDevice(t)
+	if _, err := d.edit().CopyLast(); err != ErrNoConfig {
 		t.Fatalf("nothing yet: %v", err)
 	}
-	mod := filepath.Join(base, "zer0")
-	os.MkdirAll(mod, 0o755)
-	if args, err := Apply(port, mod); err != nil || args != nil {
-		t.Fatalf("nothing kept: %v %v", args, err)
+	if args, file := d.run("zer0"); args != "" || file != "" {
+		t.Fatalf("nothing kept: %q %q", args, file)
 	}
-	write(filepath.Join(yq2, "baseq2", "config.cfg"), "set sensitivity \"1\"\n", time.Hour)
-	write(filepath.Join(yq2, "nailbomb", "config.cfg"), "set sensitivity \"7\"\nset r_mode \"5\"\n", time.Minute)
-	from, err := Take(cfg, st, "quake2", port, home)
-	if err != nil || from != "NailBomb" {
-		t.Fatalf("take: %q %v", from, err)
+	d.config("baseq2", "set sensitivity \"1\"\n", time.Hour)
+	d.config("nailbomb", played, time.Minute)
+	e := d.edit()
+	if from, err := e.CopyLast(); err != nil || from != "NailBomb" {
+		t.Fatalf("copy: %q %v", from, err)
 	}
-	if s, ok := Kept(port); !ok || !strings.HasPrefix(s, "NailBomb, ") {
-		t.Fatalf("kept: %q %v", s, ok)
+	if e = d.edit(); !e.Used() || !strings.HasPrefix(e.From(), "NailBomb, ") {
+		t.Fatalf("kept from %q", e.From())
 	}
-	args, err := Apply(port, mod)
-	b, _ := os.ReadFile(filepath.Join(mod, RunFile))
-	if err != nil || strings.Join(args, " ") != "+exec fps-bridge.cfg" || !strings.Contains(string(b), `sensitivity "7"`) || strings.Contains(string(b), "r_mode") {
-		t.Fatalf("apply: %v %v\n%s", args, err, b)
+	args, file := d.run("zer0")
+	if args != "+exec fps-bridge.cfg" || !strings.Contains(file, `sensitivity "7"`) || strings.Contains(file, "r_mode") || strings.Contains(file, "r_vsync") {
+		t.Fatalf("apply: %q\n%s", args, file)
 	}
-	if _, ok := Kept(quake.Port{Name: "KMQuake2"}); ok {
+	if Args(quake.Port{Name: "KMQuake2"}, "zer0") != nil {
 		t.Fatal("another port uses them")
 	}
-	if err := Drop(port); err != nil {
-		t.Fatal(err)
+	d.must(e.Drop())
+	if args, file := d.run("zer0"); args != "" || file != "" || d.edit().Used() {
+		t.Fatalf("dropped: %q %q", args, file)
 	}
-	if args, _ := Apply(port, mod); args != nil {
-		t.Fatalf("dropped: %v", args)
+}
+
+func TestEditSettings(t *testing.T) {
+	d := newDevice(t)
+	e := d.edit()
+	if v := e.Value(d.setting("sensitivity")); v != "3" || e.Changed(d.setting("sensitivity")) {
+		t.Fatalf("default: %q", v)
 	}
-	if _, err := os.Stat(filepath.Join(mod, RunFile)); err == nil {
-		t.Fatal("file left in the mod")
+	d.config("nailbomb", played, time.Minute)
+	e = d.edit()
+	if e.Value(d.setting("sensitivity")) != "7" || e.Value(d.setting("r_vsync")) != "0" || e.Used() {
+		t.Fatal("the last config is not shown")
+	}
+	d.must(e.Set(d.setting("fov"), "100"))
+	d.must(e.Set(d.setting("vid_renderer"), "gl1"))
+	e = d.edit()
+	if e.Value(d.setting("fov")) != "100" || !e.Changed(d.setting("fov")) || e.Value(d.setting("vid_renderer")) != "gl1" {
+		t.Fatal("not stored")
+	}
+	args, file := d.run("zer0")
+	if args != "+set vid_renderer gl1 +exec fps-bridge.cfg" {
+		t.Fatalf("args %q", args)
+	}
+	for _, want := range []string{`set fov "100"`, `set sensitivity "7"`, `bind w "+forward"`, `set name "kid"`} {
+		if !strings.Contains(file, want) {
+			t.Fatalf("%s is missing:\n%s", want, file)
+		}
+	}
+	if got := strings.Join(Args(d.port, ""), " "); got != "+set vid_renderer gl1" {
+		t.Fatalf("base game: %q", got)
+	}
+	synced, _ := os.ReadFile(filepath.Join(Dir("yamagi-quake-ii"), FileName))
+	if strings.Contains(string(synced), "vid_renderer") || strings.Contains(string(synced), "r_vsync") {
+		t.Fatalf("a device's setting is synced:\n%s", synced)
+	}
+}
+
+func TestBindKeys(t *testing.T) {
+	d := newDevice(t)
+	d.config("nailbomb", played, time.Minute)
+	e := d.edit()
+	if k := e.Keys("+attack", false); len(k) != 1 || k[0] != "MOUSE1" {
+		t.Fatalf("keys %v", k)
+	}
+	if k := e.Keys("+attack", true); len(k) != 1 || k[0] != "TRIG_RIGHT" {
+		t.Fatalf("pad %v", k)
+	}
+	if was, err := e.Bind("+attack", "W"); err != nil || was != "+forward" {
+		t.Fatalf("bind: %q %v", was, err)
+	}
+	d.must(e.Clear("use Super Shotgun", false))
+	e = d.edit()
+	if k := e.Keys("+attack", false); len(k) != 1 || k[0] != "w" {
+		t.Fatalf("rebound to %v", k)
+	}
+	if len(e.Keys("+forward", false)) != 0 || len(e.Keys("+attack", true)) != 1 || len(e.Keys("use Super Shotgun", false)) != 0 {
+		t.Fatal("other keys are wrong")
+	}
+	_, file := d.run("zer0")
+	for _, want := range []string{`bind MOUSE1 ""`, `bind w "+attack"`, `bind 3 ""`} {
+		if !strings.Contains(file, want) {
+			t.Fatalf("%s is missing:\n%s", want, file)
+		}
+	}
+}
+
+func TestOwnLines(t *testing.T) {
+	d := newDevice(t)
+	d.config("nailbomb", played, time.Minute)
+	e := d.edit()
+	d.must(e.Set(d.setting("fov"), "100"))
+	text := "// mine\nset cl_showfps 1\nset fov 110\nexec evil.cfg\nset r_hudscale 3"
+	d.must(e.SetOwn(text))
+	e = d.edit()
+	if e.Own() != text || e.Value(d.setting("fov")) != "110" {
+		t.Fatalf("own %q", e.Own())
+	}
+	if ig := Ignored(text); len(ig) != 1 || ig[0] != "exec evil.cfg" {
+		t.Fatalf("ignored %v", ig)
+	}
+	args, file := d.run("zer0")
+	if args != "+set r_hudscale 3 +exec fps-bridge.cfg" || strings.Contains(file, "evil") || strings.Index(file, "fov 110") < strings.Index(file, `fov "100"`) {
+		t.Fatalf("%q\n%s", args, file)
+	}
+	d.must(e.Set(d.setting("fov"), "90")) // a slider moved later wins
+	if e = d.edit(); e.Value(d.setting("fov")) != "90" || !strings.Contains(e.Own(), "cl_showfps") {
+		t.Fatalf("own after the slider: %q", e.Own())
+	}
+}
+
+// play runs the mod: the game applies what it is given, the player changes something, and it
+// writes its config.
+func (d *device) play(gamedir, title, config string) {
+	d.t.Helper()
+	w := NewWatch(d.cfg, "quake2", d.port, gamedir, title, d.home)
+	d.config(gamedir, config, 0)
+	d.must(w.Ended())
+}
+
+func TestChangedInTheGame(t *testing.T) {
+	d := newDevice(t)
+	d.play("zer0", "Zer0 Signal", played)
+	if LastChanged() != nil {
+		t.Fatal("the first config ever is no change")
+	}
+	d.play("zer0", "Zer0 Signal", strings.Replace(played, "\"7\"", "\"7.0\"", 1)+"set vid_width \"3\"\n")
+	if c := LastChanged(); c != nil {
+		t.Fatalf("nothing was changed: %+v", c)
+	}
+	d.must(d.edit().Set(d.setting("fov"), "100"))
+	next := strings.Replace(played, "MOUSE1", "MOUSE2", 1) + "set fov \"110\"\nset r_vsync \"1\"\nset cl_newthing \"1\"\n"
+	next = strings.Replace(next, "set r_vsync \"0\"\n", "", 1)
+	d.play("zer0", "Zer0 Signal", next)
+	c := LastChanged()
+	if c == nil || c.Title != "Zer0 Signal" || len(c.Changes) != 4 {
+		t.Fatalf("changes: %+v", c)
+	}
+	d.play("nailbomb", "NailBomb", "") // changed nothing: the question stays
+	if LastChanged() == nil {
+		t.Fatal("the question is gone")
+	}
+	d.must(d.edit().UseEverywhere(c))
+	e := d.edit()
+	if LastChanged() != nil || e.Value(d.setting("fov")) != "110" || e.Value(d.setting("r_vsync")) != "1" || strings.Join(e.Keys("+attack", false), "") != "MOUSE2" {
+		t.Fatal("not used everywhere")
+	}
+	if got := strings.Join(Args(d.port, "nailbomb"), " "); got != "+set r_vsync 1 +exec fps-bridge.cfg" {
+		t.Fatalf("another mod gets %q", got)
+	}
+}
+
+func TestChangedForOneMapAndUndone(t *testing.T) {
+	d := newDevice(t)
+	d.config("zer0", played, time.Minute)
+	d.play("zer0", "Zer0 Signal", played+"set crosshair \"2\"\n")
+	c := LastChanged()
+	if c == nil || len(c.Changes) != 1 || c.Changes[0].From != "0" {
+		t.Fatalf("changes: %+v", c)
+	}
+	d.must(d.edit().OnlyHere(c))
+	if _, file := d.run("zer0"); !strings.Contains(file, `crosshair "2"`) || d.edit().Used() {
+		t.Fatalf("this map: %q", file)
+	}
+	if Args(d.port, "nailbomb") != nil {
+		t.Fatal("another map has it too")
+	}
+	d.play("zer0", "Zer0 Signal", played+"set crosshair \"3\"\n")
+	d.must(d.edit().Undo(LastChanged()))
+	if _, file := d.run("zer0"); !strings.Contains(file, `crosshair "2"`) || strings.Contains(file, `"3"`) {
+		t.Fatalf("undone: %q", file)
 	}
 }

@@ -7,9 +7,7 @@
 package portset
 
 import (
-	"bytes"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,7 +15,6 @@ import (
 	"time"
 
 	"fps-bridge/internal/config"
-	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/quake"
 	"fps-bridge/internal/savesync"
 	"fps-bridge/internal/state"
@@ -107,74 +104,18 @@ func newest(cfg *config.Config, st *state.State, game string, p quake.Port, home
 	return best, nil
 }
 
-// Take keeps the settings p changed last for every mod. It returns the mod they come from.
-func Take(cfg *config.Config, st *state.State, game string, p quake.Port, home string) (from string, err error) {
-	src, err := newest(cfg, st, game, p, home)
-	if err != nil {
-		return "", err
-	}
-	b, err := os.ReadFile(src.path)
-	if err != nil {
-		return "", err
-	}
-	lines := Filter(string(b))
-	if len(lines) == 0 {
-		return "", ErrNoConfig
-	}
-	text := fmt.Sprintf("// %s settings for every mod, kept by FPS Bridge\n// from: %s, %s\n%s\n", p.Name, src.title,
-		time.Now().Format("2 Jan 2006 15:04"), strings.Join(lines, "\n"))
-	dir := Dir(config.Slug(p.Name))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	return src.title, fsutil.WriteFileAtomic(filepath.Join(dir, FileName), []byte(text), 0o644)
-}
-
-// Drop stops using the kept settings, on every device: the file stays, empty, because the server
-// never deletes one.
-func Drop(p quake.Port) error {
-	f := filepath.Join(Dir(config.Slug(p.Name)), FileName)
-	if _, err := os.Stat(f); err != nil {
+// Apply puts the kept settings of p for the mod in modDir (its folder, installed by the bridge) into
+// that folder, for Args to name, and removes them when there are none.
+func Apply(p quake.Port, modDir string) error {
+	target := filepath.Join(modDir, RunFile)
+	ls := plan(p, filepath.Base(modDir))
+	if len(ls) == 0 {
+		if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 		return nil
 	}
-	return fsutil.WriteFileAtomic(f, []byte("// none\n"), 0o644)
-}
-
-// Kept says where the kept settings of p come from ("NailBomb, 22 Dec 2026 15:23"); ok is false
-// when there are none.
-func Kept(p quake.Port) (from string, ok bool) {
-	b, err := os.ReadFile(filepath.Join(Dir(config.Slug(p.Name)), FileName))
-	if err != nil || len(Filter(string(b))) == 0 {
-		return "", false
-	}
-	for _, l := range strings.Split(string(b), "\n") {
-		if s, found := strings.CutPrefix(l, "// from: "); found {
-			return strings.TrimSpace(s), true
-		}
-	}
-	return "", true
-}
-
-// Apply puts the kept settings of p into a mod's folder, installed by the bridge, and returns the
-// arguments that make the port run them; none when there are no kept settings.
-func Apply(p quake.Port, modDir string) ([]string, error) {
-	target := filepath.Join(modDir, RunFile)
-	b, err := os.ReadFile(filepath.Join(Dir(config.Slug(p.Name)), FileName))
-	var lines []string
-	if err == nil {
-		lines = Filter(string(b)) // again: the file may come from another device
-	}
-	if len(lines) == 0 {
-		os.Remove(target)
-		return nil, nil
-	}
-	text := []byte("// Written by FPS Bridge at every start: change settings in the game instead.\n" + strings.Join(lines, "\n") + "\n")
-	if old, err := os.ReadFile(target); err != nil || !bytes.Equal(old, text) {
-		if err := fsutil.WriteFileAtomic(target, text, 0o644); err != nil {
-			return nil, err
-		}
-	}
-	return []string{"+exec", RunFile}, nil
+	return writeChanged(target, "// Written by FPS Bridge at every start: change settings in the game or in the bridge instead.\n"+strings.Join(ls, "\n")+"\n")
 }
 
 var (

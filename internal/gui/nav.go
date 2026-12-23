@@ -35,7 +35,10 @@ const (
 	actPrevGame = gamepad.PrevGame // LB, Page Up
 	actNextGame = gamepad.NextGame // RB, Page Down
 	actSync     = gamepad.Sync     // X
-	actMenu     = gamepad.Menu     // Start: settings
+	actMenu     = gamepad.Menu     // Start: source ports
+	actClear    = gamepad.Clear    // Y
+	actPrevTab  = gamepad.PrevTab  // LT
+	actNextTab  = gamepad.NextTab  // RT
 )
 
 // navEntry is one focusable control laid out this frame.
@@ -51,6 +54,7 @@ type navZone struct {
 	count int
 	row   bool // items side by side: left and right move within the zone first
 	links navLinks
+	cols  int   // items in rows of this many, moved through as a grid (0: one a row)
 	rowOf []int // item -> list row, when a list has rows without controls (nil: the same)
 }
 
@@ -155,12 +159,17 @@ func (u *ui) keyActions(gtx layout.Context) []action {
 		key.NameUpArrow: actUp, key.NameDownArrow: actDown, key.NameLeftArrow: actLeft, key.NameRightArrow: actRight,
 		key.NameEscape: actBack, key.NamePageUp: actPrevGame, key.NamePageDown: actNextGame,
 	}
+	filters := []event.Filter{key.Filter{Name: key.NameEscape}, key.Filter{Name: key.NamePageUp}, key.Filter{Name: key.NamePageDown}}
+	// A text field keeps the arrows it needs itself.
+	typing := u.typing(gtx)
+	if typing == nil {
+		filters = append(filters, key.Filter{Name: key.NameLeftArrow}, key.Filter{Name: key.NameRightArrow})
+	}
+	if typing == nil || typing.SingleLine {
+		filters = append(filters, key.Filter{Name: key.NameUpArrow}, key.Filter{Name: key.NameDownArrow})
+	}
 	for {
-		e, ok := gtx.Event(
-			key.Filter{Name: key.NameUpArrow}, key.Filter{Name: key.NameDownArrow},
-			key.Filter{Name: key.NameLeftArrow}, key.Filter{Name: key.NameRightArrow},
-			key.Filter{Name: key.NameEscape}, key.Filter{Name: key.NamePageUp}, key.Filter{Name: key.NamePageDown},
-		)
+		e, ok := gtx.Event(filters...)
 		if !ok {
 			break
 		}
@@ -171,6 +180,16 @@ func (u *ui) keyActions(gtx layout.Context) []action {
 		}
 	}
 	return out
+}
+
+// typing is the text field with the focus, nil for none.
+func (u *ui) typing(gtx layout.Context) *widget.Editor {
+	for _, e := range u.nav.entries {
+		if e.ed != nil && gtx.Focused(e.ed) {
+			return e.ed
+		}
+	}
+	return nil
 }
 
 // move handles a direction: up and down step through the zone (and on into the zone before or
@@ -191,18 +210,24 @@ func (u *ui) move(gtx layout.Context, a action) {
 	zi := indexOf(zones, z)
 	l := n.zones[z].links
 	row := n.zones[z].row
+	if c := n.zones[z].cols; c > 1 {
+		if j, ok := gridStep(i, u.zoneCount(z), c, a); ok {
+			u.focusAt(gtx, z, j)
+			return
+		}
+	}
 	switch a {
 	case actUp:
-		if i > 0 && !row {
+		if i > 0 && !row && n.zones[z].cols < 2 {
 			u.focusAt(gtx, z, i-1)
 		} else if l.up != 0 && u.zoneKnown(l.up) {
-			u.focusAt(gtx, l.up, u.lastShown(l.up))
+			u.focusAt(gtx, l.up, u.enterUp(l.up))
 		} else if zi > 0 {
 			pz := zones[zi-1]
-			u.focusAt(gtx, pz, u.lastShown(pz))
+			u.focusAt(gtx, pz, u.enterUp(pz))
 		}
 	case actDown:
-		if i < u.zoneCount(z)-1 && !row {
+		if i < u.zoneCount(z)-1 && !row && n.zones[z].cols < 2 {
 			u.focusAt(gtx, z, i+1)
 		} else if l.down != 0 && u.zoneKnown(l.down) {
 			u.focusAt(gtx, l.down, u.firstShown(l.down))
@@ -210,7 +235,7 @@ func (u *ui) move(gtx layout.Context, a action) {
 			u.focusAt(gtx, zones[zi+1], u.firstShown(zones[zi+1]))
 		}
 	case actLeft, actRight:
-		if z == zCols && u.screen == screenMain && u.treeMove(gtx, a) {
+		if z == zCols && u.screen == screenGet && u.treeMove(gtx, a) {
 			return
 		}
 		step := 1
@@ -245,6 +270,28 @@ func (u *ui) move(gtx layout.Context, a action) {
 		}
 		u.focusAt(gtx, t, j)
 	}
+}
+
+// gridStep is the item a direction leads to in a grid of c columns, false at its edge.
+func gridStep(i, count, c int, a action) (int, bool) {
+	j := i
+	switch a {
+	case actUp:
+		j -= c
+	case actDown:
+		j += c
+	case actLeft:
+		if i%c == 0 {
+			return 0, false
+		}
+		j--
+	case actRight:
+		if i%c == c-1 {
+			return 0, false
+		}
+		j++
+	}
+	return j, j >= 0 && j < count
 }
 
 // focusAt focuses item i of zone z, scrolling its list first when it is not laid out.
@@ -295,8 +342,12 @@ func (u *ui) reveal(z, i int) {
 func (u *ui) press() {
 	n := &u.nav
 	n.visible = true
-	if u.c.Job().Running && u.screen == screenMain && !(n.cur.zone == zFooter) {
-		return // only Cancel and friends while a sync runs
+	if u.c.Job().Running && (u.screen == screenPlay || u.screen == screenGet) {
+		switch n.cur.zone {
+		case zTop, zFilter, zFooter, zAsk:
+		default:
+			return // only Cancel and friends while a sync runs
+		}
 	}
 	for _, e := range n.entries {
 		if e.zone == n.cur.zone && e.index == n.cur.index && e.clk != nil {
@@ -341,6 +392,22 @@ func (u *ui) firstShown(z int) int {
 		return 0
 	}
 	return best
+}
+
+// enterUp is where Up lands in zone z: the last row of a list, the first of buttons side by side,
+// the open section at the top.
+func (u *ui) enterUp(z int) int {
+	if z == zTop {
+		for i, s := range topSections {
+			if s.screen == u.screen {
+				return i
+			}
+		}
+	}
+	if u.nav.zones[z].row {
+		return u.firstShown(z)
+	}
+	return u.lastShown(z)
 }
 
 // lastShown is the last item of zone z laid out this frame.
@@ -391,6 +458,13 @@ func indexOf(xs []int, x int) int {
 
 // actions applies this frame's controller and keyboard input.
 func (u *ui) actions(gtx layout.Context) {
+	if u.binding != nil {
+		u.readBinding(gtx) // everything pressed now is the key being chosen
+		for len(u.pads) > 0 {
+			<-u.pads
+		}
+		return
+	}
 	acts := u.keyActions(gtx)
 	for drained := false; !drained; {
 		select {
@@ -401,48 +475,78 @@ func (u *ui) actions(gtx layout.Context) {
 		}
 	}
 	for _, a := range acts {
-		switch a {
-		case actUp, actDown, actLeft, actRight:
-			if !u.scrollCrash(a) {
-				u.move(gtx, a)
-			}
-		case actPress:
-			u.press()
-			u.w.Invalidate()
-		case actBack:
-			u.nav.visible = true
-			u.goBack()
-		case actPrevGame, actNextGame:
-			u.nav.visible = true
-			step := 1
-			if a == actPrevGame {
-				step = -1
-			}
-			if u.screen == screenMain {
-				u.cycleFilter(step)
-			} else if u.screen == screenSettings {
-				u.cycleSection(step)
-			}
-		case actSync:
-			if u.screen == screenMain && !u.c.Job().Running {
-				u.syncBtn.Click()
-				u.w.Invalidate()
-			}
-		case actMenu:
-			if u.screen == screenMain && !u.c.Job().Running {
-				u.openSettings()
-			}
+		u.act(gtx, a)
+		if u.binding != nil {
+			return
 		}
 	}
 }
 
-// goBack leaves the current screen (B, Escape).
-func (u *ui) goBack() {
-	switch u.screen {
-	case screenSettings:
-		u.closeSettings()
-	case screenPorts, screenLaunch, screenCrash:
+func (u *ui) act(gtx layout.Context, a action) {
+	top := -1 // which of the sections along the top is shown
+	for i, s := range topSections {
+		if s.screen == u.screen {
+			top = i
+		}
+	}
+	switch a {
+	case actUp, actDown, actLeft, actRight:
+		if u.scrollCrash(a) {
+			return
+		}
+		if s := u.focusedSetting(); s != nil && u.nav.visible && (a == actLeft || a == actRight) {
+			u.step(s, map[action]int{actLeft: -1, actRight: 1}[a], false)
+			u.w.Invalidate()
+			return
+		}
+		u.move(gtx, a)
+	case actPress:
+		u.press()
+		u.w.Invalidate()
+	case actBack:
+		u.nav.visible = true
+		if top >= 0 {
+			u.back(gtx)
+			return
+		}
 		u.screenDone.Click()
 		u.w.Invalidate()
+	case actPrevGame, actNextGame:
+		if top < 0 {
+			return
+		}
+		u.nav.visible = true
+		step := 1
+		if a == actPrevGame {
+			step = len(topSections) - 1
+		}
+		u.open(topSections[(top+step)%len(topSections)].screen)
+	case actPrevTab, actNextTab:
+		u.nav.visible = true
+		step := 1
+		if a == actPrevTab {
+			step = -1
+		}
+		switch {
+		case u.screen == screenPlay || u.screen == screenGet:
+			u.cycleFilter(step)
+		case u.portTab() != tabNone:
+			u.setTab(u.tab + step)
+		}
+	case actClear:
+		if s := u.focusedSetting(); s != nil {
+			u.change(s, s.Default)
+		} else if u.portTab() == tabKeys {
+			u.clearKey()
+		}
+	case actSync:
+		if (u.screen == screenPlay || u.screen == screenGet) && !u.c.Job().Running {
+			u.syncBtn.Click()
+			u.w.Invalidate()
+		}
+	case actMenu:
+		if top >= 0 {
+			u.open(screenGames)
+		}
 	}
 }

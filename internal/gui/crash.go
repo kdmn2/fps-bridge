@@ -45,7 +45,7 @@ func (u *ui) dismissCrash() {
 		u.plays().Mark([]string{p.ID}, func(p *playlog.Play) { p.Seen = true })
 	}
 	u.crash.play = nil
-	u.screen = screenMain
+	u.screen = screenPlay
 }
 
 func (u *ui) handleCrash(gtx layout.Context) {
@@ -110,7 +110,7 @@ func (u *ui) crashView(gtx layout.Context) layout.Dimensions {
 	c := &u.crash
 	p := c.play
 	if p == nil {
-		u.screen = screenMain
+		u.screen = screenPlay
 		return layout.Dimensions{}
 	}
 	gap := layout.Rigid(layout.Spacer{Height: u.dp(8)}.Layout)

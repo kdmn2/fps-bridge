@@ -18,3 +18,24 @@ func TestGamepadMapping(t *testing.T) {
 		t.Fatal("A")
 	}
 }
+
+func TestCapture(t *testing.T) {
+	if captured("BTN_SOUTH") {
+		t.Fatal("nobody waits")
+	}
+	ch := make(chan string, 1)
+	Capture(ch)
+	defer Capture(nil)
+	if !captured(buttonName(7)) || len(ch) != 0 {
+		t.Fatal("Start cannot be bound, and does nothing meanwhile")
+	}
+	if a, ok := axisAction(5, 32767); !ok || a != NextTab || !captured(axisName(5, a)) || <-ch != "TRIG_RIGHT" {
+		t.Fatal("right trigger")
+	}
+	if _, ok := axisAction(5, -32767); ok {
+		t.Fatal("a trigger at rest")
+	}
+	if axisName(6, Left) != "DP_LEFT" || axisName(0, Left) != "" {
+		t.Fatal("D-pad and stick")
+	}
+}

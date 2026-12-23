@@ -148,6 +148,9 @@ func readGamepad(f *os.File, out chan<- Action) {
 			}
 			switch typ {
 			case jsButton:
+				if value == 1 && captured(buttonName(num)) {
+					continue
+				}
 				a, ok := buttonAction(num)
 				if ok && value == 1 {
 					send(a)
@@ -157,9 +160,14 @@ func readGamepad(f *os.File, out chan<- Action) {
 				prev, had := axisDir[num]
 				if ok && (!had || prev != a) {
 					axisDir[num] = a
+					if captured(axisName(num, a)) {
+						continue
+					}
 					held[a] = true
 					send(a)
-					startRepeat(a)
+					if a != PrevTab && a != NextTab {
+						startRepeat(a)
+					}
 				} else if !ok && had {
 					delete(axisDir, num)
 					delete(held, prev)
@@ -188,6 +196,8 @@ func buttonAction(n uint8) (Action, bool) {
 		return Back, true
 	case 2:
 		return Sync, true
+	case 3:
+		return Clear, true
 	case 4:
 		return PrevGame, true
 	case 5:
@@ -216,6 +226,33 @@ func axisAction(n uint8, v int16) (Action, bool) {
 		if v > dead {
 			return Down, true
 		}
+	case 2: // triggers rest at the other end
+		return PrevTab, v > dead
+	case 5:
+		return NextTab, v > dead
 	}
 	return 0, false
+}
+
+// buttonName is what Yamagi Quake II calls a button, "" for one it cannot bind (Start is its
+// menu).
+func buttonName(n uint8) string {
+	names := []string{"BTN_SOUTH", "BTN_EAST", "BTN_WEST", "BTN_NORTH", "SHOULDR_LEFT", "SHOULDR_RIGHT", "BTN_BACK", "", "BTN_GUIDE", "STICK_LEFT", "STICK_RIGHT"}
+	if int(n) < len(names) {
+		return names[n]
+	}
+	return ""
+}
+
+// axisName is buttonName for the triggers and the D-pad; the sticks cannot be bound.
+func axisName(n uint8, a Action) string {
+	switch {
+	case n == 2:
+		return "TRIG_LEFT"
+	case n == 5:
+		return "TRIG_RIGHT"
+	case n != 6 && n != 7:
+		return ""
+	}
+	return map[Action]string{Up: "DP_UP", Down: "DP_DOWN", Left: "DP_LEFT", Right: "DP_RIGHT"}[a]
 }

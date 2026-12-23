@@ -56,3 +56,10 @@ Go 1.26. Releases: `scripts/release.sh vX.Y.Z` (needs `gh` and Docker), which pu
 - Exception (the user's choice, 2026-12-22): save sync (`savesync.baseGameSaveTargets`) reads and writes save files of the base games played without a mod: Quake's top-level `*.sav` in an installed base folder (or Ironwail's user folder), Quake II's and Half-Life's save folder. Nothing else in a base game folder, and no base game folder is created.
 - Games: `internal/quake/spec.go` (Quake, Quake II, Half-Life: folders, ports, arguments) and `internal/build` (Build games: data files, ZIP inspection, port arguments). Design: the server's `docs/GAMES.md`.
 - A re-sync keeps the files a game wrote (saves, `config.cfg`, screenshots); saves are never deleted on the server.
+
+## Branch v2
+
+The new window (sections along the top, `internal/gui/shell.go`, `play.go`, `games.go`, `portpage.go`, `style.go`) and
+the settings editor (`internal/portset`: `scheme.go` knows a port's variables, `editor.go` stores and applies them).
+To support another port, add a `Scheme` with names and defaults checked against its source. Fonts in
+`internal/gui/fonts` are under the SIL OFL.

@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"gioui.org/app"
-	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/paint"
@@ -30,6 +29,7 @@ import (
 	"fps-bridge/internal/couchdoom"
 	"fps-bridge/internal/ctl"
 	"fps-bridge/internal/gamepad"
+	"fps-bridge/internal/portset"
 	"fps-bridge/internal/runner"
 	"fps-bridge/internal/savesync"
 	"fps-bridge/internal/standalone"
@@ -39,9 +39,11 @@ import (
 type screen int
 
 const (
-	screenMain screen = iota
-	screenSettings
-	screenPorts
+	screenPlay screen = iota
+	screenGet
+	screenGames  // source ports: games, ports, their settings
+	screenServer // saves and server
+	screenPorts  // the Doom ports' launcher entries
 	screenLaunch
 	screenCrash // what a game that failed printed
 )
@@ -76,9 +78,29 @@ type ui struct {
 	rowWarn        string                       // checkRow adds this as an amber line (collections' missing base games)
 	gameSets       map[string]*gameSet          // per-game settings being edited
 	gameSetsLoaded bool
-	section        string // settings section shown
-	setSecList     widget.List
-	setBody        widget.List
+	section        string // game shown in Source ports
+	portLabel      string // its port whose settings are shown, "" = the game's own page
+
+	// a port's settings
+	edit      *portset.Editor
+	tab       int
+	floats    map[string]*widget.Float
+	sliding   map[string]float64 // sliders being dragged: stored when let go
+	binding   *binding           // a key being chosen
+	ownText   widget.Editor
+	madeList  widget.List
+	dropAsked bool
+	edits     int             // changes stored
+	baseSeen  map[string]bool // folders that hold their game
+
+	changed         *portset.Changed // changed in the last game's menu, not answered yet
+	notice          string
+	stored          string // fingerprint of what is saved
+	changedSettings bool   // since the settings were opened
+	savesChecked    bool   // the saves were compared with the server and match
+
+	setSecList widget.List
+	setBody    widget.List
 
 	// library
 	lib       []ctl.LibraryCollection
@@ -127,28 +149,20 @@ type ui struct {
 	savesTok       widget.Editor
 	savesSet       bool
 	cancelBtn      widget.Clickable
-	settings       widget.Clickable
 	exitBtn        widget.Clickable
-	findBtn        widget.Clickable
-	openBtn        widget.Clickable
 	sepSaves       widget.Bool
 	autoSaves      widget.Bool
 	verifyFiles    widget.Bool
 	deviceSaves    widget.Bool // saves in this device's own space instead of the shared one
 	devHint        string
-	launchBtn      widget.Clickable
 	msg            string
 
 	// settings
-	fields    []*field
-	token     widget.Editor
-	tokenSet  bool
-	saveBtn   widget.Clickable
-	backBtn   widget.Clickable
-	setList   widget.List
-	engines   []runner.Engine // detected in DoomRunnerPlus's options.json
-	engAuto   string          // engine used when none is chosen
-	engChoice widget.Enum     // key: engine name, "" = automatic
+	fields   []*field
+	token    widget.Editor
+	tokenSet bool
+	engines  []runner.Engine // detected in DoomRunnerPlus's options.json
+	engAuto  string          // engine used when none is chosen
 
 	// settings sub-screens
 	portsNav, launchNav, importBtn, scanBtn, addBtn, screenDone widget.Clickable
@@ -164,8 +178,8 @@ type ui struct {
 
 // Run opens the window and blocks until it is closed.
 func Run(c *ctl.Controller) {
-	u := &ui{c: c, checked: map[string]bool{}, expanded: map[string]bool{}, clicks: map[string]*widget.Clickable{}, scale: 1.25,
-		pads: make(chan gamepad.Action, 32), gameSets: map[string]*gameSet{}, section: "server"}
+	u := &ui{c: c, checked: map[string]bool{}, expanded: map[string]bool{}, clicks: map[string]*widget.Clickable{}, scale: 1,
+		pads: make(chan gamepad.Action, 32), gameSets: map[string]*gameSet{}, section: config.GameDoom, floats: map[string]*widget.Float{}, sliding: map[string]float64{}, baseSeen: map[string]bool{}}
 	if v, err := strconv.ParseFloat(scaleEnv(), 32); err == nil && v > 0.3 && v < 5 {
 		u.scale, u.fixedScale = float32(v), true
 	}
@@ -177,13 +191,14 @@ func Run(c *ctl.Controller) {
 	u.playList.Axis = layout.Vertical
 	u.setSecList.Axis = layout.Vertical
 	u.setBody.Axis = layout.Vertical
-	u.setList.Axis = layout.Vertical
 	u.portList.Axis = layout.Vertical
 	u.launchList.Axis = layout.Vertical
 	u.addPath.SingleLine = true
 	u.logList.Axis = layout.Vertical
 	u.logList.ScrollToEnd = true // follow new lines until the user scrolls up
+	u.madeList.Axis = layout.Vertical
 	u.th = material.NewTheme()
+	u.th.Shaper, u.th.Face = newShaper(), faceText
 	u.applyTheme()
 	u.th.TextSize = unit.Sp(18 * u.scale)
 	mk := func(label, hint string, get func(ctlCfg) string) {
@@ -209,6 +224,7 @@ func Run(c *ctl.Controller) {
 	u.token.Mask = '•'
 	u.loadSettings()
 	u.loadCrash()
+	u.loadChanged()
 
 	go func() {
 		u.w = new(app.Window)
@@ -242,9 +258,13 @@ func Run(c *ctl.Controller) {
 		}
 		cfg := c.Config()
 		if cfg.ServerURL == "" || cfg.Token == "" {
-			u.openSettings()
+			u.open(screenServer)
 		} else {
 			u.reload()
+			u.wantFocus(zHero, 0)
+			if u.changed != nil {
+				u.wantFocus(zAsk, 0)
+			}
 		}
 		if err := u.loop(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -289,7 +309,7 @@ func (u *ui) checkSaves() {
 			}
 		}
 		pending <- func() {
-			u.devHint = hint
+			u.devHint, u.savesChecked = hint, ok && err == nil && p.None()
 			if !ok || err != nil || p.None() {
 				u.savesPend = nil
 			} else {
@@ -505,7 +525,6 @@ func (u *ui) detectEngines() {
 			}
 		}
 	}
-	u.engChoice.Value = strings.TrimSpace(u.fields[1].editor.Text())
 }
 
 // pending carries state changes made by background goroutines to the UI goroutine.
@@ -525,6 +544,7 @@ func (u *ui) loop() error {
 	for {
 		switch e := u.w.Event().(type) {
 		case app.DestroyEvent:
+			u.flush()
 			return e.Err
 		case app.FrameEvent:
 			for drained := false; !drained; {
@@ -539,22 +559,29 @@ func (u *ui) loop() error {
 			paint.Fill(gtx.Ops, u.th.Palette.Bg)
 			u.rescale(e.Size, e.Metric.PxPerDp)
 			u.actions(gtx) // uses last frame's controls
+			u.autosave(gtx)
+			u.applyTheme()
 			u.nav.beginFrame()
 			u.handle(gtx)
-			layout.UniformInset(u.dp(16)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				switch u.screen {
-				case screenSettings:
-					return u.settingsView(gtx)
-				case screenPorts:
-					return u.portsView(gtx)
-				case screenLaunch:
-					return u.launchView(gtx)
-				case screenCrash:
-					return u.crashView(gtx)
-				}
-				return u.mainView(gtx)
-			})
+			before := u.glance()
+			switch u.screen {
+			case screenPlay:
+				u.shell(gtx, u.playView)
+			case screenGet:
+				u.shell(gtx, u.getView)
+			case screenGames:
+				u.shell(gtx, u.gamesView)
+			case screenServer:
+				u.shell(gtx, u.serverView)
+			default:
+				sub := map[screen]layout.Widget{screenPorts: u.portsView, screenLaunch: u.launchView, screenCrash: u.crashView}[u.screen]
+				layout.UniformInset(u.dp(16)).Layout(gtx, sub)
+			}
 			u.watchPointer(gtx)
+			u.coverBinding(gtx)
+			if u.glance() != before {
+				u.w.Invalidate() // a press changed what was already drawn above it
+			}
 			e.Frame(gtx.Ops)
 		}
 	}
@@ -565,43 +592,8 @@ func (u *ui) handle(gtx layout.Context) {
 	u.handleCrash(gtx)
 	u.handleSent(gtx)
 	u.handleScreens(gtx)
-	for u.settings.Clicked(gtx) {
-		u.openSettings()
-	}
-	for u.backBtn.Clicked(gtx) {
-		u.closeSettings()
-	}
 	for u.delBtn.Clicked(gtx) {
 		u.delFiles.Value = !u.delFiles.Value
-	}
-	for u.saveBtn.Clicked(gtx) {
-		// saveAll: every section, the games' folders, ports and switches included.
-		if err := u.saveAll(); err != nil {
-			u.setStatus = "Could not save: " + err.Error()
-		} else {
-			u.setStatus = "Saved"
-		}
-	}
-	for u.openBtn.Clicked(gtx) {
-		if !u.c.Job().Running {
-			if err := openProgram(u.c.Config().CouchDoomPath); err != nil {
-				u.msg = "Could not start couch-doom: " + err.Error()
-			}
-		}
-	}
-	for u.launchBtn.Clicked(gtx) {
-		u.updateLauncherEntries()
-	}
-	for u.findBtn.Clicked(gtx) {
-		u.findPorts()
-	}
-	for u.exitBtn.Clicked(gtx) {
-		if !u.c.Job().Running {
-			u.w.Perform(system.ActionClose)
-		}
-	}
-	if u.screen == screenSettings && u.engChoice.Update(gtx) {
-		u.fields[1].editor.SetText(u.engChoice.Value)
 	}
 	for u.updBtn.Clicked(gtx) {
 		if u.upd != nil && !u.updBusy && !u.c.Job().Running {
@@ -657,13 +649,18 @@ func (u *ui) handle(gtx layout.Context) {
 			u.setStatus = err.Error()
 		} else {
 			u.msg = ""
-			u.setStatus = "Pulling saves from " + from + "; the main screen shows the progress."
+			u.setStatus = "Pulling saves from " + from + "; the line below shows the progress."
 			u.savesPend, u.savesRecheck = nil, true
 		}
 	}
 	for u.cancelBtn.Clicked(gtx) {
 		u.c.Cancel()
 	}
+}
+
+// glance is what a press handled while the window is drawn can change elsewhere in it.
+func (u *ui) glance() string {
+	return fmt.Sprint(u.screen, u.filter, u.section, u.portLabel, u.tab, u.binding != nil, u.changed != nil, u.edits, u.dropAsked, u.setStatus, u.msg, u.notice)
 }
 
 // button is a button that the controller reaches in layout order (screens without zones).
@@ -676,16 +673,11 @@ func (u *ui) button(gtx layout.Context, b *widget.Clickable, text string, primar
 
 // plainButton draws a button.
 func (u *ui) plainButton(gtx layout.Context, b *widget.Clickable, text string, primary, enabled bool) layout.Dimensions {
-	btn := material.Button(u.th, b, text)
-	btn.TextSize = unit.Sp(18 * u.scale)
-	btn.Inset = layout.Inset{Top: u.dp(14), Bottom: u.dp(14), Left: u.dp(20), Right: u.dp(20)}
-	if !primary {
-		btn.Background, btn.Color = u.theme.button, u.theme.fg // light text on the grey buttons
+	look := btnQuiet
+	if primary {
+		look = btnPrimary
 	}
-	if !enabled {
-		gtx = gtx.Disabled()
-	}
-	return btn.Layout(gtx)
+	return u.tapButton(gtx, b, text, look, 0, enabled)
 }
 
 func (u *ui) label(text string, c color.NRGBA, size float32) layout.Widget {
@@ -740,10 +732,10 @@ func (u *ui) logo(gtx layout.Context, dp float32) layout.Dimensions {
 func (u *ui) list(state *widget.List) material.ListStyle {
 	l := material.List(u.th, state)
 	l.Track.MajorPadding = u.dp(2)
-	l.Track.MinorPadding = u.dp(3)
+	l.Track.MinorPadding = u.dp(4)
 	l.Track.Color = u.theme.track
-	l.Indicator.MinorWidth = u.dp(26)
-	l.Indicator.CornerRadius = u.dp(13)
+	l.Indicator.MinorWidth = u.dp(16)
+	l.Indicator.CornerRadius = u.dp(8)
 	l.Indicator.MajorMinLen = u.dp(64)
 	l.Indicator.Color = u.theme.indicator
 	l.Indicator.HoverColor = u.theme.fg

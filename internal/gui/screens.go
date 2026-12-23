@@ -211,12 +211,12 @@ func (u *ui) handleScreens(gtx layout.Context) {
 				continue
 			}
 			u.loadSettings()
-			u.screen = screenSettings
+			u.screen = screenGames
 		}
 	}
 	if u.screen == screenCrash {
 		for u.screenDone.Clicked(gtx) {
-			u.screen = screenMain
+			u.screen = screenPlay
 		}
 	}
 	if u.screen == screenLaunch {
@@ -226,7 +226,7 @@ func (u *ui) handleScreens(gtx layout.Context) {
 			} else {
 				u.setStatus = "Launch settings saved. They apply when launcher files are created."
 			}
-			u.screen = screenSettings
+			u.screen = screenGames
 		}
 	}
 }

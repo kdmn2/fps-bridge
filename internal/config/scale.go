@@ -1,11 +1,11 @@
 package config
 
-// The window was designed at this scale for the Steam Deck's 1280x800 screen.
+// The window is designed at this scale for a 1280x800 screen (handhelds have that shape).
 const (
-	baseScale           = 1.25
+	baseScale           = 1.0
 	baseWidth           = 1280
 	baseHeight          = 800
-	minScale, maxScale  = 1.0, 3.0
+	minScale, maxScale  = 0.75, 3.0
 	minPercent, maxPerc = 50, 200
 )
 

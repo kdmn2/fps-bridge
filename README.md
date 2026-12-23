@@ -35,8 +35,8 @@ scripts/build-linux.sh ./cmd/fps-bridge   # needs Docker; builds dist/fps-bridge
 ./fps-bridge play     # headless: sync saves, run couch-doom, sync saves again
 ```
 
-First run: open **Settings** in the window and enter the server URL and the read-only API
-token. Then open **Source ports** and press Scan.
+First run: the window opens on **Saves and server**; enter the server URL and the read-only API
+token there. Then look at your games under **Source ports**.
 
 Settings live in `~/.config/fps-bridge/config.json` (mode 0600, holds the token); sync
 state in `~/.local/share/fps-bridge/state.json`.
@@ -44,15 +44,15 @@ state in `~/.local/share/fps-bridge/state.json`.
 ## The window: one library for every game
 
 The window (and `fps-bridge web`) shows one library across Doom, Quake, Quake II, Half-Life and the Build
-games. The row of chips at the top filters it to one game and lends that game its colour; **All** shows
-everything. Every collection and Play entry carries a game badge (D, Q, Q2, HL, B).
+games. It has four sections along the top: **Play**, **Get maps**, **Source ports**, and **Saves and
+server**. A row of chips filters Play and Get maps to one game; the window wears the colour of the game in view. Every collection and Play entry carries a game badge (D, Q, Q2, HL, B).
 
 - **Base game files**: when the server stores a game's own files (the owner unticked "sold
   commercially" on its game page and uploaded them, such as `id1/pak0.pak`), a sync of that game
   downloads them onto a device that does not have the game: into the game's base folder, or, when
   none is set or found, into `<library>/base/<game>`, which then becomes the base folder. It only
   adds missing files: a game the device already has is left alone and no file is ever replaced.
-- **Collections**: tick the ones to keep on this device. A collection may hold packages of several games;
+- **Collections** (Get maps): tick the ones to keep on this device. A collection may hold packages of several games;
   each game gets the collections that hold its packages. ▸ (or Right on the controller; Left closes it)
   lists a collection's packages: tick single ones instead of the whole collection. A ticked
   collection also takes packages added to it later; single picks stay as they are. Unticking one
@@ -65,10 +65,11 @@ everything. Every collection and Play entry carries a game badge (D, Q, Q2, HL, 
 - **Sync all games** (or **Sync <game>** while filtered) runs each game's sync in turn; a game that cannot sync
   (no game folder set, say) is reported and the others still run.
 
-**Settings** has General sections (Server and tokens, Saves) and one section per game: show or hide the game
-(hidden games are left out of the library and of syncs), its game folder (found folders are offered;
-type one to override), its ports (in order of preference, with a scan), and extra arguments. Build has a data
-folder per base game instead (found ones are shown; type one to override) and lists each game's port order.
+**Source ports** lists the games; the open one shows its page and, below its name, its ports. A game's page
+shows or hides the game (hidden games are left out of the library and of syncs), its game folder (found
+folders are offered, and one without the game in it says so; type one to override) and which port starts its maps.
+Build has a data folder per base game instead and lists each game's port order. Doom keeps its launcher
+settings there. Everything saves as it is changed; a text when its field is left.
 
 **Controller, touch, mouse and keyboard** all work. Touch targets are whole rows and big buttons. With a
 controller (read from `/dev/input/js*`; in Game Mode the Steam Input virtual pad is used and the physical one
@@ -79,9 +80,11 @@ ignored) or the keyboard:
 | D-pad, left stick | arrow keys | move the focus (shown as a ring; it hides at the next tap) |
 | A | Return, Space | press the focused control |
 | B | Escape | back |
-| LB / RB | Page Up / Page Down | previous / next game filter (settings: previous / next section) |
+| Y | | reset a setting, clear a key |
+| LB / RB | Page Up / Page Down | previous / next section |
+| LT / RT | | previous / next game filter, or tab of a port's settings |
 | X | | sync |
-| Start | | settings |
+| Start | | source ports |
 
 Text fields take the Steam keyboard (Steam + X in Game Mode).
 
@@ -112,10 +115,22 @@ dozen in `logs/`). When one fails, the window shows why, with the command and th
 saves token the server gets the same report, sends packages chosen on its pages to this device, and
 adds up play times over all devices (the server's `docs/SAVES_API.md`, §3.6-3.9).
 
-In Settings each Quake, Quake II and Half-Life port has a button that uses the settings of the mod
-played last in every mod: they are kept as `port-settings/<port>/defaults.cfg`, sync with the saves,
-and are run at each start from the mod's folder (`fps-bridge.cfg`). Resolution, scaling and sound
-devices are left out.
+Under **Source ports**, a port's page holds settings for every mod (`internal/portset`). Yamagi Quake II has
+tabs of its own for mouse and gamepad, keys and buttons, picture and sound; every Quake, Quake II and
+Half-Life port has **Config file** for your own lines and **Copy from last map played**. Kept in
+`port-settings/<port>/`:
+
+- `defaults.cfg`: for every mod, synced with the saves (your own lines last);
+- `device.cfg`: what belongs to this device's screen and hardware (marked "This device only"), never synced;
+- `maps/<gamedir>.cfg`: what one map does differently, on this device.
+
+At each start they are written to `fps-bridge.cfg` in the mod's folder and run with `+exec`; Yamagi gets the
+device's settings as `+set` arguments too, since the renderer is chosen before any config of ours runs. Only
+settings and key bindings are passed on, never commands. The base game played without a mod gets the device's
+settings only.
+
+After a game the bridge compares the config the port wrote with what it was given. When you changed something
+in the game's own menu, Play asks whether it is for every map, only for that one, or to be undone.
 
 A package can name its source port on the server; the bridge uses it when it is here, else the usual
 one with a note.

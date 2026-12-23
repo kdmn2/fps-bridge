@@ -58,11 +58,11 @@ func gameBadge(g string) string {
 
 var badgeText = rgb(0x12, 0x12, 0x12)
 
-// applyTheme sets the colours for the current filter ("" = every game). UI goroutine only.
+// applyTheme sets the colours for the game in view. UI goroutine only.
 func (u *ui) applyTheme() {
 	t := baseTheme
-	if u.filter != "" {
-		t.accent, t.accentFg = gameColor(u.filter), badgeText
+	if g := u.accentGame(); g != "" {
+		t.accent, t.accentFg = gameColor(g), badgeText
 	}
 	u.theme = t
 	u.th.Palette.Bg, u.th.Palette.Fg = t.bg, t.fg

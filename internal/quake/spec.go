@@ -47,6 +47,15 @@ func PortName(family, key string) string {
 	return key
 }
 
+// PortNames are the names of the ports the bridge knows for the game.
+func (s *Spec) PortNames() []string {
+	var out []string
+	for _, p := range s.ports {
+		out = append(out, p.Name)
+	}
+	return out
+}
+
 var notKey = regexp.MustCompile(`[^a-z0-9]+`)
 
 func portKey(name string) string {

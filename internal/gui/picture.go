@@ -7,9 +7,7 @@ import (
 	"golang.org/x/image/webp"
 
 	"gioui.org/layout"
-	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/widget"
 )
 
 // pictureOp is a decoded picture; op is nil while it loads or when it cannot be shown.
@@ -17,8 +15,13 @@ type pictureOp struct{ op *paint.ImageOp }
 
 // picture draws a package's picture at the left of its row, nothing without one.
 func (u *ui) picture(gtx layout.Context, file string) layout.Dimensions {
+	return u.pictureSize(gtx, file, 88, 50, 12)
+}
+
+// pictureOf is a picture, decoded in the background when it is first asked for; nil for none.
+func (u *ui) pictureOf(file string) *pictureOp {
 	if file == "" {
-		return layout.Dimensions{}
+		return nil
 	}
 	if u.pictures == nil {
 		u.pictures = map[string]*pictureOp{}
@@ -37,16 +40,7 @@ func (u *ui) picture(gtx layout.Context, file string) layout.Dimensions {
 			u.w.Invalidate()
 		}()
 	}
-	return layout.Inset{Right: u.dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		size := image.Pt(gtx.Dp(u.dp(88)), gtx.Dp(u.dp(50)))
-		gtx.Constraints = layout.Exact(size)
-		defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(u.dp(5))).Push(gtx.Ops).Pop()
-		paint.Fill(gtx.Ops, u.theme.panel)
-		if p.op != nil {
-			widget.Image{Src: *p.op, Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
-		}
-		return layout.Dimensions{Size: size}
-	})
+	return p
 }
 
 func decodePicture(file string) image.Image {

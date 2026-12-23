@@ -24,6 +24,7 @@ import (
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/gui"
 	"fps-bridge/internal/playlog"
+	"fps-bridge/internal/portset"
 	"fps-bridge/internal/quake"
 	"fps-bridge/internal/savesync"
 	"fps-bridge/internal/state"
@@ -247,12 +248,21 @@ func playQuake(cfg *config.Config, game, mod, portID string) int {
 	}
 	rec.Port = name
 	fmt.Println("Starting", strings.Join(cmd.Args, " "))
+	var watch *portset.Watch
+	defer func() {
+		if err := watch.Ended(); err != nil {
+			fmt.Fprintln(os.Stderr, "settings changed in the game:", err)
+		}
+	}()
 	return runBetweenSaves(cfg, rec, func() (*exec.Cmd, error) {
 		// The sync before the start may have brought settings from another device.
 		if err := ctl.PrepareGamePlay(*cfg, st, game, mod, portID); err != nil {
 			return nil, err
 		}
-		c, _, err := ctl.GamePlayCommand(*cfg, st, game, mod, portID, fsutil.Home(), filepath.SplitList(os.Getenv("PATH")))
+		c, name, err := ctl.GamePlayCommand(*cfg, st, game, mod, portID, fsutil.Home(), filepath.SplitList(os.Getenv("PATH")))
+		if name != "couch-quake" {
+			watch = ctl.WatchSettings(*cfg, st, game, mod, portID)
+		}
 		return c, err
 	}, game)
 }
