@@ -108,7 +108,7 @@ func newest(cfg *config.Config, st *state.State, game string, p quake.Port, home
 // that folder, for Args to name, and removes them when there are none.
 func Apply(p quake.Port, modDir string) error {
 	target := filepath.Join(modDir, RunFile)
-	ls := plan(p, filepath.Base(modDir))
+	ls := plain(p, plan(p, filepath.Base(modDir)))
 	if len(ls) == 0 {
 		if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
 			return err
@@ -125,11 +125,11 @@ var (
 	// perDevice are settings of one screen or machine.
 	perDevice = regexp.MustCompile(`(?i)^(vid_|r_mode|r_custom|gl_mode|gl_custom|vk_mode|vk_device|vk_custom|vk_fullscreen|gl_driver|sw_mode|sw_custom|` +
 		`r_fullscreen|fullscreen|width$|height$|renderer$|window|al_|s_openal|s_driver|s_sdldriver|snd_device|sound_device|s_device|` +
-		`cl_maxfps|vk_msaa|gl_msaa|r_msaa|r_vsync|vk_vsync|gl_swapinterval|gamma_control|joy_device|in_joystickindex)|scale|resolution|display`)
+		`cl_maxfps|vk_msaa|gl_msaa|r_msaa|r_vsync|vk_vsync|gl_swapinterval|gamma_control|joy_device|in_joystickindex|gyro_calibration|host_maxfps)|scale|resolution|display`)
 	// notSettings are the game's state, or commands that look like a setting.
 	notSettings = regexp.MustCompile(`(?i)^(game|gamedir|basedir|cddir|datadir|map|gamemap|skill|coop|deathmatch|maxclients|maxplayers|timelimit|fraglimit|hostname|` +
 		`password|rcon.*|spectator.*|alias|exec|quit|connect|wait|echo|say.*|save|load|killserver|_cl_.*|.*password.*|developer|cheats|sv_cheats|nextserver|paused|` +
-		`cfg_.*|startdemos|demos|playdemo|stuffcmds|cmd|bind.*|unbind.*|set|seta|toggle|toggleconsole|writeconfig|saveconfig)$`)
+		`cfg_.*|saved[1-4]|savedgamecfg|scratch[1-4]|startdemos|demos|playdemo|stuffcmds|cmd|bind.*|unbind.*|set|seta|toggle|toggleconsole|writeconfig|saveconfig)$`)
 )
 
 // Filter keeps the lines of a config that are the player's settings: key bindings and variables,

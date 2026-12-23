@@ -61,5 +61,6 @@ Go 1.26. Releases: `scripts/release.sh vX.Y.Z` (needs `gh` and Docker), which pu
 
 The new window (sections along the top, `internal/gui/shell.go`, `play.go`, `games.go`, `portpage.go`, `style.go`) and
 the settings editor (`internal/portset`: `scheme.go` knows a port's variables, `editor.go` stores and applies them).
-To support another port, add a `Scheme` with names and defaults checked against its source. Fonts in
+To support another port, add a `Scheme` with names and defaults checked against its source. Schemes so far: Yamagi
+Quake II 8.70, Ironwail 0.8.2 (no `set` command, reads only 255 characters of arguments, its own gamepad button names). Fonts in
 `internal/gui/fonts` are under the SIL OFL.

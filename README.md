@@ -115,8 +115,8 @@ dozen in `logs/`). When one fails, the window shows why, with the command and th
 saves token the server gets the same report, sends packages chosen on its pages to this device, and
 adds up play times over all devices (the server's `docs/SAVES_API.md`, §3.6-3.9).
 
-Under **Source ports**, a port's page holds settings for every mod (`internal/portset`). Yamagi Quake II has
-tabs of its own for mouse and gamepad, keys and buttons, picture and sound; every Quake, Quake II and
+Under **Source ports**, a port's page holds settings for every mod (`internal/portset`). Yamagi Quake II and
+Ironwail have tabs of their own for mouse and gamepad, keys and buttons, picture and sound; every Quake, Quake II and
 Half-Life port has **Config file** for your own lines and **Copy from last map played**. Kept in
 `port-settings/<port>/`:
 
@@ -125,7 +125,8 @@ Half-Life port has **Config file** for your own lines and **Copy from last map p
 - `maps/<gamedir>.cfg`: what one map does differently, on this device.
 
 At each start they are written to `fps-bridge.cfg` in the mod's folder and run with `+exec`; Yamagi gets the
-device's settings as `+set` arguments too, since the renderer is chosen before any config of ours runs. Only
+device's settings as `+set` arguments too, since the renderer is chosen before any config of ours runs. Quake's ports get `name "value"` lines, because
+Ironwail has no `set` command. Only
 settings and key bindings are passed on, never commands. The base game played without a mod gets the device's
 settings only.
 

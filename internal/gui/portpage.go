@@ -214,6 +214,22 @@ func snap(s *portset.Setting, v float64) float64 {
 	return math.Min(s.Max, math.Max(s.Min, s.Min+math.Round((v-s.Min)/s.Step)*s.Step))
 }
 
+// sliderPlace is where v is on the slider, 0 to 1; sliderValue the other way round.
+func sliderPlace(s *portset.Setting, v float64) float64 {
+	at := math.Min(1, math.Max(0, (v-s.Min)/(s.Max-s.Min)))
+	if s.Flip {
+		return 1 - at
+	}
+	return at
+}
+
+func sliderValue(s *portset.Setting, at float64) float64 {
+	if s.Flip {
+		at = 1 - at
+	}
+	return s.Min + at*(s.Max-s.Min)
+}
+
 func number(s *portset.Setting, v float64) string {
 	return strconv.FormatFloat(v, 'f', decimals(s.Step), 64)
 }
@@ -237,6 +253,9 @@ func shown(s *portset.Setting, value string) string {
 	v, err := strconv.ParseFloat(value, 64)
 	if err != nil {
 		return value
+	}
+	if s.Flip {
+		return strconv.Itoa(int(math.Round((s.Max-v)/(s.Max-s.Min)*100))) + "%"
 	}
 	if s.Percent {
 		return strconv.Itoa(int(math.Round(v*100))) + "%"
@@ -278,6 +297,9 @@ func (u *ui) step(s *portset.Setting, by int, around bool) {
 		}
 	default:
 		v, _ := strconv.ParseFloat(cur, 64)
+		if s.Flip {
+			by = -by
+		}
 		u.change(s, number(s, snap(s, v+float64(by)*s.Step)))
 	}
 }
@@ -334,7 +356,7 @@ func (u *ui) settingRow(gtx layout.Context, i int, s *portset.Setting) layout.Di
 						})
 					})
 				}),
-				layout.Rigid(u.width(158, true, u.text(s.Var, style{face: faceMono, size: 13, color: muted, lines: 1}))), u.gapX(20),
+				layout.Rigid(u.width(170, true, u.text(s.Var, style{face: faceMono, size: 13, color: muted, lines: 1}))), u.gapX(20),
 				layout.Rigid(u.width(300, true, func(gtx layout.Context) layout.Dimensions { return u.control(gtx, s, b) })), u.gapX(8),
 				layout.Rigid(u.width(76, false, func(gtx layout.Context) layout.Dimensions {
 					if !u.edit.Changed(s) {
@@ -395,7 +417,7 @@ func (u *ui) control(gtx layout.Context, s *portset.Setting, row *widget.Clickab
 	}
 	v, _ := strconv.ParseFloat(cur, 64)
 	if f.Update(gtx) {
-		u.sliding[s.Var] = snap(s, s.Min+float64(f.Value)*(s.Max-s.Min))
+		u.sliding[s.Var] = snap(s, sliderValue(s, float64(f.Value)))
 	}
 	if at, ok := u.sliding[s.Var]; ok {
 		if v = at; !f.Dragging() { // let go: store it
@@ -403,7 +425,7 @@ func (u *ui) control(gtx layout.Context, s *portset.Setting, row *widget.Clickab
 			u.change(s, number(s, at))
 		}
 	} else {
-		f.Value = float32(math.Min(1, math.Max(0, (v-s.Min)/(s.Max-s.Min))))
+		f.Value = float32(sliderPlace(s, v))
 	}
 	gtx.Constraints.Min.X = gtx.Constraints.Max.X
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -553,7 +575,11 @@ func (u *ui) readBinding(gtx layout.Context) {
 	select {
 	case k := <-b.presses:
 		if b.pad {
-			got = k
+			if got = u.edit.Scheme.PadKey(k); got == "" {
+				u.stopBinding()
+				u.setStatus = u.edit.Port.Name + " cannot use the " + portset.KeyLabel(k) + " button for this. Choose another one."
+				return
+			}
 		}
 	default:
 	}
@@ -671,6 +697,9 @@ func (u *ui) keyChip(gtx layout.Context, a portset.Action, pad bool, index int) 
 			txt += ", "
 		}
 		txt += portset.KeyLabel(k)
+	}
+	if len(txt) > 15 {
+		look.size, look.lines = 13, 2
 	}
 	free := false
 	switch waiting := u.binding != nil && u.binding.index == index; {

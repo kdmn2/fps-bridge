@@ -194,7 +194,7 @@ func (k kept) save(p quake.Port) error {
 		if k.from != "" {
 			text += "// from: " + k.from + "\n"
 		}
-		for _, l := range k.shared {
+		for _, l := range plain(p, k.shared) { // bridges up to v0.17 hand the file on as it is
 			text += l + "\n"
 		}
 		if strings.TrimSpace(k.own) != "" {
@@ -287,26 +287,68 @@ func plan(p quake.Port, gamedir string) lines {
 	return append(all, Loose(k.own)...)
 }
 
+// hasSet reports whether p knows the command set. Quake's ports do not all have it (Ironwail does
+// not); there a setting's name is a command.
+func hasSet(p quake.Port) bool {
+	for _, n := range quake.Quake2.PortNames() {
+		if config.Slug(n) == config.Slug(p.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+// plain writes settings the way p understands them.
+func plain(p quake.Port, ls lines) lines {
+	if hasSet(p) {
+		return ls
+	}
+	out := make(lines, 0, len(ls))
+	for _, l := range ls {
+		if n, v, ok := parseSet(l); ok {
+			l = fmt.Sprintf("%s \"%s\"", n, v)
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// deviceVars are the settings of this device among ls, for a port the bridge knows.
+func deviceVars(p quake.Port, ls lines) map[string]string {
+	out := map[string]string{}
+	if SchemeFor(p) == nil {
+		return out
+	}
+	for n, v := range ls.vars() {
+		if deviceVar(p, n) {
+			out[n] = v
+		}
+	}
+	return out
+}
+
 // Args are the arguments that give the mod in gamedir ("" = the base game) the kept settings.
 // The mod's folder holds the file they name once Apply has run.
 func Args(p quake.Port, gamedir string) []string {
 	ls := plan(p, gamedir)
 	var out []string
-	// The renderer and friends are read before any config the bridge can name: as arguments they
-	// are in time. The base game, whose folder is not touched, gets nothing else.
-	vars := map[string]string{}
-	if SchemeFor(p) != nil {
-		vars = ls.vars()
-	}
-	var names []string
-	for n := range vars {
-		if deviceVar(p, n) {
+	// Yamagi reads the renderer and friends before any config the bridge can name: as arguments they
+	// are in time. The base game, whose folder is not touched, gets nothing else. Ironwail takes them
+	// from the config too, and reads only 255 characters of arguments, the start map's at the end.
+	if hasSet(p) || gamedir == "" {
+		vars := deviceVars(p, ls)
+		names := make([]string, 0, len(vars))
+		for n := range vars {
 			names = append(names, n)
 		}
-	}
-	sort.Strings(names)
-	for _, n := range names {
-		out = append(out, "+set", n, vars[n])
+		sort.Strings(names)
+		for _, n := range names {
+			if hasSet(p) {
+				out = append(out, "+set", n, vars[n])
+			} else if v := vars[n]; v != "" && !strings.ContainsAny(v[:1], "+-") {
+				out = append(out, "+"+n, v)
+			}
+		}
 	}
 	if len(ls) > 0 && gamedir != "" {
 		out = append(out, "+exec", RunFile)
@@ -597,10 +639,10 @@ func NewWatch(cfg *config.Config, game string, p quake.Port, gamedir, title, hom
 	w.vars, w.binds = before.vars(), before.binds()
 	file := plan(p, gamedir)
 	if gamedir == "" { // see Args
-		args := Args(p, gamedir)
+		vars := deviceVars(p, file)
 		file = nil
-		for i := 0; i+2 < len(args); i += 3 {
-			file = file.set(args[i+1], args[i+2])
+		for n, v := range vars {
+			file = file.set(n, v)
 		}
 	}
 	w.blank = before == nil && len(file) == 0

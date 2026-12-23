@@ -23,6 +23,7 @@ type Setting struct {
 	Kind            Kind
 	Min, Max, Step  float64
 	Percent         bool   // 0.7 is shown as 70%
+	Flip            bool   // the lowest value is the most: shown as a share of the way there
 	Unit            string // shown after a slider's value
 	Default         string // the port's own
 	Options         []Option
@@ -46,14 +47,27 @@ type Tab struct {
 type Scheme struct {
 	Tabs        []Tab
 	Move, Fight []Action
+	Pad         map[string]string // gamepad buttons this port names differently from Yamagi Quake II; "" for one it cannot bind
 }
 
 // SchemeFor is p's scheme, nil for a port whose settings the bridge only passes on.
 func SchemeFor(p quake.Port) *Scheme {
-	if config.Slug(p.Name) == "yamagi-quake-ii" {
+	switch {
+	case config.Slug(p.Name) == "yamagi-quake-ii":
 		return &yamagi
+	case p.IsIronwail():
+		return &ironwail
 	}
 	return nil
+}
+
+// PadKey is the port's name for a gamepad button (package gamepad uses Yamagi Quake II's), "" for
+// one it cannot bind.
+func (s *Scheme) PadKey(key string) string {
+	if k, ok := s.Pad[key]; ok {
+		return k
+	}
+	return key
 }
 
 // Setting finds a variable of the scheme, nil when it is not one of them.
@@ -141,9 +155,88 @@ var yamagi = Scheme{
 	},
 }
 
-// IsPadKey reports whether a port's key name is a gamepad button (Yamagi Quake II's names).
+// ironwail has the names, values and menu texts of Ironwail 0.8.2 (its cvar_t tables, menu.c and
+// keys.c). The defaults are those of the default.cfg it comes with, which differ from the program's
+// own for the brightness, the contrast and the HUD.
+var ironwail = Scheme{
+	Tabs: []Tab{
+		{"Mouse and gamepad", []Setting{
+			{Var: "sensitivity", Name: "Mouse sensitivity", Note: "How far the view turns when you move the mouse", Min: 1, Max: 11, Step: 0.5, Default: "3"},
+			{Var: "m_pitch", Name: "Invert mouse", Note: "Push the mouse away to look down", Kind: Choice, Default: "0.022",
+				Options: []Option{{"Off", "0.022"}, {"On", "-0.022"}}},
+			{Var: "cl_alwaysrun", Name: "Always run", Note: "The run button then makes you walk", Kind: Switch, Default: "1"},
+			{Var: "joy_sensitivity_yaw", Name: "Stick speed, sideways", Note: "For looking around with the stick", Min: 60, Max: 720, Step: 10, Default: "240"},
+			{Var: "joy_sensitivity_pitch", Name: "Stick speed, up and down", Min: 60, Max: 720, Step: 10, Default: "130"},
+			{Var: "joy_invert", Name: "Invert stick", Note: "Push the stick away to look down", Kind: Switch, Default: "0"},
+			{Var: "joy_swapmovelook", Name: "Sticks", Note: "Which stick moves and which one aims", Kind: Choice, Default: "0",
+				Options: []Option{{"Standard", "0"}, {"Swapped", "1"}}},
+			{Var: "joy_flick", Name: "Flick stick", Note: "The aiming stick turns you to where you push it", Kind: Switch, Default: "0"},
+			{Var: "joy_deadzone_look", Name: "Aiming stick dead zone", Note: "Raise it if the view drifts on its own", Max: 0.75, Step: 0.025, Percent: true, Default: "0.175", Device: true},
+			{Var: "joy_rumble", Name: "Vibration", Max: 1, Step: 0.1, Percent: true, Default: "0.3"},
+			{Var: "gyro_enable", Name: "Aim by tilting", Note: "Needs a gamepad with motion sensors", Kind: Switch, Default: "1"},
+			{Var: "gyro_mode", Name: "Tilt button", Note: "What holding it does to the tilting", Kind: Choice, Default: "2",
+				Options: []Option{{"Nothing", "0"}, {"Allows", "1"}, {"Pauses", "2"}, {"Reverses", "3"}}},
+		}},
+		{"Picture", []Setting{
+			{Var: "fov", Name: "Field of view", Note: "Wider shows more; widescreen is corrected for you", Min: 50, Max: 130, Step: 5, Unit: "°", Default: "90"},
+			{Var: "crosshair", Name: "Crosshair", Kind: Choice, Default: "0", Options: []Option{{"Off", "0"}, {"Cross", "1"}, {"Dot", "2"}}},
+			{Var: "hudstyle", Name: "HUD", Note: "Where health and ammo are shown; QW is as in QuakeWorld", Kind: Choice, Default: "2",
+				Options: []Option{{"Classic", "0"}, {"Centre", "1"}, {"Corners", "2"}, {"QW", "3"}}},
+			{Var: "viewsize", Name: "HUD detail", Kind: Choice, Default: "110", Options: []Option{{"Full", "100"}, {"Small", "110"}, {"Off", "120"}}},
+			{Var: "gl_texturemode", Name: "Textures", Note: "Sharp pixels as in the original, or smoothed", Kind: Choice, Default: "GL_NEAREST_MIPMAP_LINEAR",
+				Options: []Option{{"Sharp", "GL_NEAREST_MIPMAP_LINEAR"}, {"Smooth", "GL_LINEAR_MIPMAP_LINEAR"}}},
+			{Var: "r_softemu", Name: "256 colours", Note: "Looks like Quake without a graphics card", Kind: Choice, Default: "0",
+				Options: []Option{{"Off", "0"}, {"Subtle", "1"}, {"Medium", "2"}, {"Raw", "3"}}},
+			{Var: "v_gunkick", Name: "Weapon kick", Note: "How the view jumps when you fire", Kind: Choice, Default: "2",
+				Options: []Option{{"Off", "0"}, {"Classic", "1"}, {"Smooth", "2"}}},
+			{Var: "gl_cshiftpercent", Name: "Screen flashes", Note: "Colours for damage, pickups and water", Max: 100, Step: 10, Unit: "%", Default: "100"},
+			{Var: "gamma", Name: "Brightness", Note: "Lift it if dark corners are unreadable", Min: 0.5, Max: 1, Step: 0.05, Flip: true, Default: "0.95", Device: true},
+			{Var: "contrast", Name: "Contrast", Min: 1, Max: 2, Step: 0.1, Default: "1.2", Device: true},
+			{Var: "vid_vsync", Name: "Vertical sync", Note: "Stops tearing and limits frames to the screen", Kind: Switch, Default: "0", Device: true},
+			{Var: "host_maxfps", Name: "Frame limit", Note: "Fewer frames save battery", Kind: Choice, Default: "250", Device: true,
+				Options: []Option{{"60", "60"}, {"120", "120"}, {"250", "250"}, {"None", "0"}}},
+			{Var: "vid_fsaa", Name: "Smooth edges", Note: "More samples cost more battery", Kind: Choice, Default: "0", Device: true,
+				Options: []Option{{"Off", "0"}, {"2×", "2"}, {"4×", "4"}, {"8×", "8"}}},
+			{Var: "r_scale", Name: "Pixel size", Note: "Bigger pixels look older and save battery", Kind: Choice, Default: "1", Device: true,
+				Options: []Option{{"1×", "1"}, {"2×", "2"}, {"3×", "3"}, {"4×", "4"}}},
+		}},
+		{"Sound", []Setting{
+			{Var: "volume", Name: "Effects volume", Note: "Weapons, monsters and doors", Max: 1, Step: 0.05, Percent: true, Default: "0.7"},
+			{Var: "bgm_extmusic", Name: "Music", Note: "Needs music files in the Quake folder", Kind: Switch, Default: "1"},
+			{Var: "bgmvolume", Name: "Music volume", Max: 1, Step: 0.05, Percent: true, Default: "1"},
+			{Var: "snd_waterfx", Name: "Muffle sound under water", Kind: Switch, Default: "1"},
+		}},
+	},
+	Move: []Action{
+		{Cmd: "+forward", Name: "Forward", Stick: true}, {Cmd: "+back", Name: "Back", Stick: true},
+		{Cmd: "+moveleft", Name: "Step left", Stick: true}, {Cmd: "+moveright", Name: "Step right", Stick: true},
+		{Cmd: "+jump", Name: "Jump or swim up"}, {Cmd: "+movedown", Name: "Swim down"},
+		{Cmd: "+speed", Name: "Run or walk"}, {Cmd: "+gyroaction", Name: "Tilt button", Pad: true},
+		{Cmd: "+zoom", Name: "Zoom while held"}, {Cmd: "zoom_in", Name: "Zoom in or out"},
+		{Cmd: "+showscores", Name: "Kills and secrets"},
+		{Cmd: "echo Quicksaving...; wait; save quick", Name: "Quick save"},
+		{Cmd: "echo Quickloading...; wait; load quick", Name: "Quick load"},
+	},
+	Fight: []Action{
+		{Cmd: "+attack", Name: "Fire"}, {Cmd: "impulse 10", Name: "Next weapon"}, {Cmd: "impulse 12", Name: "Previous weapon"},
+		{Cmd: "impulse 1", Name: "Axe"}, {Cmd: "impulse 2", Name: "Shotgun"}, {Cmd: "impulse 3", Name: "Super shotgun"},
+		{Cmd: "impulse 4", Name: "Nailgun"}, {Cmd: "impulse 5", Name: "Super nailgun"}, {Cmd: "impulse 6", Name: "Grenade launcher"},
+		{Cmd: "impulse 7", Name: "Rocket launcher"}, {Cmd: "impulse 8", Name: "Thunderbolt"},
+		{Cmd: "impulse 225", Name: "Laser cannon (Hipnotic)"}, {Cmd: "impulse 226", Name: "Mjolnir (Hipnotic)"},
+	},
+	Pad: map[string]string{
+		"BTN_SOUTH": "ABUTTON", "BTN_EAST": "BBUTTON", "BTN_WEST": "XBUTTON", "BTN_NORTH": "YBUTTON",
+		"BTN_BACK": "", "BTN_GUIDE": "", // View is always Tab
+		"SHOULDR_LEFT": "LSHOULDER", "SHOULDR_RIGHT": "RSHOULDER", "TRIG_LEFT": "LTRIGGER", "TRIG_RIGHT": "RTRIGGER",
+		"STICK_LEFT": "LTHUMB", "STICK_RIGHT": "RTHUMB",
+		"DP_UP": "DPAD_UP", "DP_DOWN": "DPAD_DOWN", "DP_LEFT": "DPAD_LEFT", "DP_RIGHT": "DPAD_RIGHT",
+	},
+}
+
+// IsPadKey reports whether a port's key name is a gamepad button.
 func IsPadKey(key string) bool {
-	for _, p := range []string{"BTN_", "STICK_", "SHOULDR_", "DP_", "TRIG_", "PADDL_", "TOUCHPAD", "JOY"} {
+	for _, p := range []string{"BTN_", "STICK_", "SHOULDR_", "DP_", "TRIG_", "PADDL", "TOUCHPAD", "JOY", // Yamagi Quake II
+		"LTHUMB", "RTHUMB", "LSHOULDER", "RSHOULDER", "DPAD_", "ABUTTON", "BBUTTON", "XBUTTON", "YBUTTON", "LTRIGGER", "RTRIGGER", "MISC1"} { // Ironwail
 		if len(key) >= len(p) && key[:len(p)] == p {
 			return true
 		}
@@ -156,10 +249,13 @@ var keyLabels = map[string]string{
 	"MWHEELUP": "Wheel up", "MWHEELDOWN": "Wheel down",
 	"SPACE": "Space", "ENTER": "Enter", "TAB": "Tab", "BACKSPACE": "Backspace", "CTRL": "Ctrl", "SHIFT": "Shift", "ALT": "Alt",
 	"UPARROW": "Up", "DOWNARROW": "Down", "LEFTARROW": "Left", "RIGHTARROW": "Right", "INS": "Insert", "DEL": "Delete",
-	"HOME": "Home", "END": "End", "PGUP": "Page up", "PGDN": "Page down", "SEMICOLON": ";", "QUOTE": "'",
+	"HOME": "Home", "END": "End", "PGUP": "Page up", "PGDN": "Page down", "SEMICOLON": ";", "QUOTE": "'", ",": "Comma", ".": "Period",
 	"[": "[", "]": "]",
 	"BTN_SOUTH": "A", "BTN_EAST": "B", "BTN_WEST": "X", "BTN_NORTH": "Y", "BTN_BACK": "View", "BTN_GUIDE": "Guide",
 	"SHOULDR_LEFT": "LB", "SHOULDR_RIGHT": "RB", "TRIG_LEFT": "LT", "TRIG_RIGHT": "RT", "STICK_LEFT": "Left stick in", "STICK_RIGHT": "Right stick in",
+	"ABUTTON": "A", "BBUTTON": "B", "XBUTTON": "X", "YBUTTON": "Y", "LSHOULDER": "LB", "RSHOULDER": "RB", "LTRIGGER": "LT", "RTRIGGER": "RT",
+	"LTHUMB": "Left stick in", "RTHUMB": "Right stick in",
+	"DPAD_UP": "D-pad up", "DPAD_DOWN": "D-pad down", "DPAD_LEFT": "D-pad left", "DPAD_RIGHT": "D-pad right",
 	"DP_UP": "D-pad up", "DP_DOWN": "D-pad down", "DP_LEFT": "D-pad left", "DP_RIGHT": "D-pad right",
 }
 

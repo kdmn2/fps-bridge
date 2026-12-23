@@ -46,7 +46,12 @@ func TestSettingValues(t *testing.T) {
 	if got := number(z, snap(z, 1.3)); got != "1.00" {
 		t.Errorf("past the end: %q", got)
 	}
-	for _, tab := range s.Tabs { // every default must be a value the row can show
+	iw := portset.SchemeFor(quake.Port{Name: "Ironwail"})
+	g := iw.Setting("gamma") // the lowest value is the brightest
+	if shown(g, "1") != "0%" || shown(g, "0.5") != "100%" || sliderPlace(g, 0.5) != 1 || sliderValue(g, 1) != 0.5 || sliderValue(z, 1) != 1 {
+		t.Error("brightness runs the wrong way")
+	}
+	for _, tab := range append(append([]portset.Tab{}, s.Tabs...), iw.Tabs...) { // every default must be a value the row can show
 		for _, x := range tab.Settings {
 			if x.Kind != portset.Choice {
 				continue
