@@ -69,10 +69,11 @@ func (u *ui) tabs() []portTab {
 
 // portTab is what the open tab shows.
 func (u *ui) portTab() int {
-	if ts := u.tabs(); u.tab < len(ts) && u.screen == screenGames {
-		return ts[u.tab].what
+	ts := u.tabs()
+	if len(ts) == 0 || u.screen != screenGames {
+		return tabNone
 	}
-	return tabNone
+	return ts[min(u.tab, len(ts)-1)].what // a tab can go away: the gyro's, with its port
 }
 
 func (u *ui) setTab(i int) {
@@ -100,6 +101,7 @@ func (u *ui) said(err error) {
 }
 
 func (u *ui) portView(gtx layout.Context) layout.Dimensions {
+	u.tab = min(u.tab, len(u.tabs())-1)
 	u.links(zPortHead, navLinks{left: zSections, up: zTop, down: zTabs})
 	u.links(zTabs, navLinks{left: zSections, up: zPortHead, down: zBody})
 	u.links(zBody, navLinks{left: zSections, up: zTabs})
@@ -359,9 +361,12 @@ func (u *ui) setGyro(on bool) {
 
 func (u *ui) gyroRow(gtx layout.Context) layout.Dimensions {
 	p, b := u.gyroPort(), u.clk("gyro:"+u.section+":"+u.portLabel)
-	for b.Clicked(gtx) {
+	for p != nil && b.Clicked(gtx) {
 		u.setGyro(!p.Gyro)
 		p = u.gyroPort()
+	}
+	if p == nil {
+		return layout.Dimensions{} // the port's program went away just now (it is being updated)
 	}
 	state := "Off"
 	if p.Gyro {

@@ -99,6 +99,7 @@ func (u *ui) leave() {
 	if u.screen != screenGames && u.screen != screenServer {
 		return
 	}
+	u.stopBinding()
 	u.flush()
 	if u.changedSettings {
 		u.changedSettings = false

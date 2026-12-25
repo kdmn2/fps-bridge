@@ -179,8 +179,8 @@ type ui struct {
 	setStatus                                                   string
 }
 
-// Run opens the window and blocks until it is closed.
-func Run(c *ctl.Controller) {
+// newUI is the window's state with what is stored read in, before there is a window.
+func newUI(c *ctl.Controller) *ui {
 	u := &ui{c: c, checked: map[string]bool{}, expanded: map[string]bool{}, clicks: map[string]*widget.Clickable{}, places: map[screen]place{}, scale: 1,
 		pads: make(chan gamepad.Action, 32), gameSets: map[string]*gameSet{}, section: config.GameDoom, floats: map[string]*widget.Float{}, sliding: map[string]float64{}, baseSeen: map[string]bool{}}
 	if v, err := strconv.ParseFloat(scaleEnv(), 32); err == nil && v > 0.3 && v < 5 {
@@ -229,9 +229,14 @@ func Run(c *ctl.Controller) {
 	u.loadCrash()
 	u.loadChanged()
 	u.msg = u.plays().TakeNote()
+	u.w = new(app.Window)
+	return u
+}
 
+// Run opens the window and blocks until it is closed.
+func Run(c *ctl.Controller) {
+	u := newUI(c)
 	go func() {
-		u.w = new(app.Window)
 		u.w.Option(app.Title("FPS Bridge"), app.Size(unit.Dp(1280), unit.Dp(800)))
 		c.OnChange = func() { u.w.Invalidate() }
 		raw := make(chan gamepad.Action, 32)
@@ -562,37 +567,42 @@ func (u *ui) loop() error {
 			u.flush()
 			return e.Err
 		case app.FrameEvent:
-			for drained := false; !drained; {
-				select {
-				case fn := <-pending:
-					fn()
-				default:
-					drained = true
-				}
-			}
 			gtx := app.NewContext(&ops, e)
-			paint.Fill(gtx.Ops, u.th.Palette.Bg)
-			u.rescale(e.Size, e.Metric.PxPerDp)
-			u.actions(gtx) // uses last frame's controls
-			u.autosave(gtx)
-			u.applyTheme()
-			u.nav.beginFrame()
-			u.handle(gtx)
-			before := u.glance()
-			switch u.screen {
-			case screenPlay, screenGet, screenGames, screenServer:
-				u.shell(gtx)
-			default:
-				sub := map[screen]layout.Widget{screenPorts: u.portsView, screenLaunch: u.launchView, screenCrash: u.crashView}[u.screen]
-				layout.UniformInset(u.dp(16)).Layout(gtx, sub)
-			}
-			u.watchPointer(gtx)
-			u.coverBinding(gtx)
-			if u.glance() != before {
-				u.w.Invalidate() // a press changed what was already drawn above it
-			}
+			u.draw(gtx, e.Size, e.Metric.PxPerDp)
 			e.Frame(gtx.Ops)
 		}
+	}
+}
+
+// draw applies what has happened since the last frame and lays out the next one.
+func (u *ui) draw(gtx layout.Context, size image.Point, pxPerDp float32) {
+	for drained := false; !drained; {
+		select {
+		case fn := <-pending:
+			fn()
+		default:
+			drained = true
+		}
+	}
+	paint.Fill(gtx.Ops, u.th.Palette.Bg)
+	u.rescale(size, pxPerDp)
+	u.actions(gtx) // uses last frame's controls
+	u.autosave(gtx)
+	u.applyTheme()
+	u.nav.beginFrame()
+	u.handle(gtx)
+	before := u.glance()
+	switch u.screen {
+	case screenPlay, screenGet, screenGames, screenServer:
+		u.shell(gtx)
+	default:
+		sub := map[screen]layout.Widget{screenPorts: u.portsView, screenLaunch: u.launchView, screenCrash: u.crashView}[u.screen]
+		layout.UniformInset(u.dp(16)).Layout(gtx, sub)
+	}
+	u.watchPointer(gtx)
+	u.coverBinding(gtx)
+	if u.glance() != before {
+		u.w.Invalidate() // a press changed what was already drawn above it
 	}
 }
 
@@ -784,6 +794,9 @@ func (u *ui) editorRow(gtx layout.Context, label, hint string, ed *widget.Editor
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
+// replaceProcess is fsutil.Replace; the tests must stay themselves.
+var replaceProcess = fsutil.Replace
+
 // openProgram runs couch-doom and comes back to FPS Bridge when it closes. This process is
 // replaced by a shell that waits for couch-doom and then starts the bridge again, so Game Mode
 // (which tracks this process) stays with it, and the new window checks the saves afresh.
@@ -811,7 +824,7 @@ func openProgram(path string) error {
 	}
 	const script = `"$1"; cd "$2"; shift 2; exec "$@"`
 	args := append([]string{"sh", "-c", script, "sh", path, wd, self}, os.Args[1:]...)
-	if err := fsutil.Replace("/bin/sh", args, os.Environ()); err != nil {
+	if err := replaceProcess("/bin/sh", args, os.Environ()); err != nil {
 		_ = os.Chdir(wd)
 		return fmt.Errorf("%s: %w", path, err)
 	}
@@ -846,7 +859,7 @@ func handOver(args []string) error {
 	again := append([]string{self}, os.Args[1:]...)
 	run := append(append([]string{}, again...), args...)
 	script := quote(run) + "; exec " + quote(again)
-	return fsutil.Replace("/bin/sh", []string{"sh", "-c", script}, os.Environ())
+	return replaceProcess("/bin/sh", []string{"sh", "-c", script}, os.Environ())
 }
 
 // scaleEnv is FPS_BRIDGE_SCALE, or DOOM_BRIDGE_SCALE as set before the rename to fps-bridge.

@@ -245,6 +245,9 @@ func (u *ui) changedPanel(gtx layout.Context) layout.Dimensions {
 	u.rowZone(zAsk)
 	every, only, undo := u.clk("ask:every"), u.clk("ask:only"), u.clk("ask:undo")
 	answer := func(do func(*portset.Editor) error, said string) {
+		if u.changed == nil {
+			return // pressed twice at once: answered already
+		}
 		e := u.changedEditor()
 		if e == nil {
 			portset.Dismiss()

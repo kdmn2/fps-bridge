@@ -65,6 +65,11 @@ To support another port, add a `Scheme` with names and defaults checked against 
 Quake II 8.70, Ironwail 0.8.2 (no `set` command, reads only 255 characters of arguments, its own gamepad button names). Fonts in
 `internal/gui/fonts` are under the SIL OFL.
 
+A press is handled while the window is being laid out, so it can change the page, port or list that the rest of the same
+frame still draws. `internal/gui/fuzz_test.go` presses at random (several things per frame, ports vanishing, any window size);
+`build-linux.sh` runs it before every build. Longer, in a container with the X11 libraries:
+`FUZZ_FRAMES=60000 FUZZ_SEED=7 go test -race -run RandomPresses ./internal/gui`.
+
 ## Gyro (InputPlumber)
 
 `internal/gyro` switches the built-in controls to `ds5` around a game; `ctl.Recorded` (`internal/ctl/rungame.go`) is the only

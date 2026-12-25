@@ -17,12 +17,16 @@ out="dist/$(basename "$pkg")"
 mkdir -p dist
 docker run --rm -v "$PWD":/src -w /src \
   -v fps-bridge-gocache:/root/.cache/go-build -v fps-bridge-gomod:/go/pkg/mod \
-  -e CGO_ENABLED=1 golang:1.26-trixie bash -euc '
+  -e CGO_ENABLED=1 -e SKIP_CHECKS golang:1.26-trixie bash -euc '
     if ! dpkg -s libx11-dev libwayland-dev >/dev/null 2>&1; then
       apt-get update -qq
       apt-get install -y -qq --no-install-recommends pkg-config libx11-dev libxcursor-dev libxkbcommon-dev \
         libxkbcommon-x11-dev libegl1-mesa-dev libgles2-mesa-dev libvulkan-dev libx11-xcb-dev libxfixes-dev libxrandr-dev libxi-dev \
         libwayland-dev wayland-protocols >/dev/null
+    fi
+    # The window compiles only here, so its tests run here: random presses on every page among them.
+    if [ "${SKIP_CHECKS:-}" != 1 ]; then
+      go test -buildvcs=false -count=1 ./internal/gui ./internal/gamepad ./cmd/fps-bridge
     fi
     go build -buildvcs=false -trimpath -ldflags="-s -w -X fps-bridge/internal/update.Version='"$version"'" -o '"$out"' '"$pkg"'
     chown '"$(id -u):$(id -g)"' '"$out"'

@@ -1,0 +1,251 @@
+//go:build linux
+
+package gui
+
+import (
+	"encoding/json"
+	"fmt"
+	"image"
+	"math/rand"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"gioui.org/f32"
+	"gioui.org/io/event"
+	"gioui.org/io/input"
+	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
+
+	"fps-bridge/internal/config"
+	"fps-bridge/internal/ctl"
+	"fps-bridge/internal/gamepad"
+	"fps-bridge/internal/playlog"
+	"fps-bridge/internal/portset"
+	"fps-bridge/internal/quake"
+	"fps-bridge/internal/state"
+)
+
+// fuzzDevice is a device with ports for every game, installed maps, plays, and a server with
+// more maps in several collections.
+func fuzzDevice(t *testing.T) (*ctl.Controller, []string) {
+	home := t.TempDir()
+	bin := filepath.Join(home, "bin")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+	t.Setenv("PATH", bin)
+	t.Setenv("APPIMAGE", "")
+	mk := func(path, body string) string {
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	var programs []string
+	port := func(name, file string) quake.Port {
+		p := mk(filepath.Join(bin, file), "#!/bin/sh\nexit 0\n")
+		programs = append(programs, p)
+		return quake.Port{Name: name, Path: p}
+	}
+	families := []string{"quake", "quake2", "halflife", "build", "doom"}
+	base := map[string]string{"quake": "quake", "quake2": "quake2", "halflife": "halflife", "build": "duke3d", "doom": "doom2"}
+	var pkgs, cols []any
+	st, _ := state.Load(config.DataDir())
+	for f, fam := range families {
+		var ids []string
+		for i := range 25 {
+			id := fmt.Sprintf("pkg_%s_%d", fam, i)
+			ids = append(ids, id)
+			title := fmt.Sprintf("%s map %d %s", fam, i, strings.Repeat("with a long name ", i%4))
+			pkgs = append(pkgs, map[string]any{"packageId": id, "family": fam, "title": title, "latestReleaseId": "rel_" + id, "baseGame": base[fam]})
+			if i < 12 && f < 3 {
+				dir := filepath.Join(home, fam)
+				mk(filepath.Join(dir, "mod"+strconv.Itoa(i), "maps", "start.bsp"), "x")
+				st.Quake[id] = state.QuakePackage{Game: fam, Title: title, ReleaseID: "rel_" + id, BaseDir: dir, Gamedir: "mod" + strconv.Itoa(i), StartMap: "start", Files: []string{"maps/start.bsp"}}
+			}
+		}
+		cols = append(cols, map[string]any{"collectionId": "col_" + fam, "family": fam, "name": "All of " + fam, "packageIds": ids},
+			map[string]any{"collectionId": "few_" + fam, "family": fam, "name": "A few", "packageIds": ids[:3]})
+	}
+	cols = append(cols, map[string]any{"collectionId": "empty", "name": "Empty", "packageIds": []string{}})
+	os.MkdirAll(config.DataDir(), 0o755)
+	if err := st.Save(); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/collections":
+			json.NewEncoder(w).Encode(map[string]any{"items": cols})
+		case "/api/v1/packages":
+			json.NewEncoder(w).Encode(map[string]any{"items": pkgs})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	cfg := &config.Config{ServerURL: srv.URL, Token: "tok", SavesToken: "tok", LibraryDir: filepath.Join(home, "library")}
+	mk(filepath.Join(home, "quake", "id1", "pak0.pak"), "x")
+	mk(filepath.Join(home, "quake2", "baseq2", "pak0.pak"), "x")
+	mk(filepath.Join(home, "halflife", "valve", "halflife.wad"), "x")
+	set := func(g string, ps ...quake.Port) {
+		cfg.Settings(g).Ports = ps
+		if g != "build" {
+			cfg.Settings(g).BaseDir = filepath.Join(home, g)
+		}
+	}
+	set("quake", port("Ironwail", "ironwail"), port("vkQuake", "vkquake"), port("DarkPlaces", "darkplaces"))
+	set("quake2", port("Yamagi Quake II", "yquake2"))
+	set("halflife", port("Xash3D FWGS", "xash3d"))
+	set("build", port("EDuke32", "eduke32"))
+	cfg.Ports = []config.Port{{Name: "uzdoom", Path: port("", "uzdoom").Path}, {Name: "woof", Path: port("", "woof").Path}}
+	cfg.ApplyDefaults()
+	if err := cfg.Save(config.DefaultPath()); err != nil {
+		t.Fatal(err)
+	}
+	return ctl.New(config.DefaultPath(), cfg), programs
+}
+
+// The window must survive anything pressed in any order, several things in one frame included: a
+// press can change the page, the port or the lists that the rest of the same frame still draws.
+//
+//	FUZZ_FRAMES=200000 FUZZ_SEED=3 go test -race -run RandomPresses ./internal/gui
+func TestRandomPresses(t *testing.T) {
+	frames, seed := 3000, int64(1)
+	if n, _ := strconv.Atoi(os.Getenv("FUZZ_FRAMES")); n > 0 {
+		frames = n
+	}
+	if n, _ := strconv.Atoi(os.Getenv("FUZZ_SEED")); n > 0 {
+		seed = int64(n)
+	}
+	was := replaceProcess
+	defer func() { replaceProcess = was }()
+	started := 0
+	replaceProcess = func(string, []string, []string) error { started++; return os.ErrPermission }
+
+	c, programs := fuzzDevice(t)
+	u := newUI(c)
+	u.reload()
+	rnd := rand.New(rand.NewSource(seed))
+	var router input.Router
+	var ops op.Ops
+	size := image.Pt(1280, 800)
+	now := time.Now()
+	var trace []string
+	note := func(f string, a ...any) {
+		if trace = append(trace, fmt.Sprintf(f, a...)); len(trace) > 25 {
+			trace = trace[1:]
+		}
+	}
+	frame := 0
+	defer func() {
+		if e := recover(); e != nil {
+			t.Fatalf("seed %d, frame %d: %v\nbefore it: %s\n%s", seed, frame, e, strings.Join(trace, "; "), debug.Stack())
+		}
+	}()
+	keys := []key.Name{key.NameUpArrow, key.NameDownArrow, key.NameLeftArrow, key.NameRightArrow, key.NameEscape, key.NamePageUp,
+		key.NamePageDown, key.NameReturn, key.NameSpace, key.NameTab, "A", "`", key.NameF11}
+	seen := map[string]int{}
+	at := func() f32.Point { return f32.Pt(rnd.Float32()*float32(size.X), rnd.Float32()*float32(size.Y)) }
+	for ; frame < frames; frame++ {
+		var evs []event.Event
+		for range 1 + rnd.Intn(4) {
+			switch k := rnd.Intn(100); {
+			case k < 30: // a tap somewhere, sometimes on the bar along the top
+				p := at()
+				if rnd.Intn(5) == 0 {
+					p.Y = 30 * u.scale
+				}
+				id := pointer.ID(rnd.Intn(3))
+				note("tap %.0f,%.0f", p.X, p.Y)
+				evs = append(evs, pointer.Event{Kind: pointer.Press, Source: pointer.Touch, PointerID: id, Position: p, Buttons: pointer.ButtonPrimary, Time: time.Duration(frame) * time.Millisecond},
+					pointer.Event{Kind: pointer.Release, Source: pointer.Touch, PointerID: id, Position: p, Time: time.Duration(frame) * time.Millisecond})
+			case k < 60: // a control that is, or was, on screen
+				if len(u.nav.entries) == 0 {
+					continue
+				}
+				e := u.nav.entries[rnd.Intn(len(u.nav.entries))]
+				if e.clk != nil && e.clk != &u.exitBtn {
+					note("press %d.%d", e.zone, e.index)
+					for range 1 + rnd.Intn(2) {
+						e.clk.Click()
+					}
+				}
+			case k < 80:
+				a := gamepad.Action(rnd.Intn(int(gamepad.NextTab) + 2))
+				note("pad %d", a)
+				for range 1 + rnd.Intn(3) {
+					select {
+					case u.pads <- a:
+					default:
+					}
+				}
+			case k < 90:
+				n := keys[rnd.Intn(len(keys))]
+				note("key %s", n)
+				evs = append(evs, key.Event{Name: n, State: key.Press}, key.Event{Name: n, State: key.Release})
+			case k < 93:
+				p := at()
+				note("scroll")
+				evs = append(evs, pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse, Position: p, Scroll: f32.Pt(0, float32(rnd.Intn(2000)-1000))})
+			case k < 95:
+				size = []image.Point{{1280, 800}, {1920, 1200}, {640, 400}, {300, 200}, {3840, 2160}, {1, 1}}[rnd.Intn(6)]
+				note("size %v", size)
+			case k < 97: // a port is being replaced by its updater, or is back
+				p := programs[rnd.Intn(len(programs))]
+				if os.Remove(p) != nil {
+					os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755)
+				}
+				note("port %s", filepath.Base(p))
+			case k < 98:
+				u.gyroHere = !u.gyroHere
+				note("gyro %v", u.gyroHere)
+			case k < 99:
+				note("after a game")
+				u.changed = &portset.Changed{Port: "yamagi-quake-ii", Game: "quake2", Gamedir: "mod1", Title: "Mod", Changes: []portset.Change{{Var: "fov", From: "90", To: "100"}, {Key: "f", From: "+attack", To: ""}}}
+				u.crash.play = &playlog.Play{ID: "x", Title: "Mod", Game: "quake2", Port: "Yamagi", Detail: "it broke", Started: now}
+			default:
+				note("reload")
+				u.reload()
+			}
+		}
+		router.Queue(evs...)
+		ops.Reset()
+		now = now.Add(time.Duration(rnd.Intn(400)) * time.Millisecond)
+		u.draw(layout.Context{Ops: &ops, Now: now, Source: router.Source(), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(size)}, size, 1)
+		router.Frame(&ops)
+		seen[fmt.Sprintf("screen %d", u.screen)]++
+		if u.screen == screenGames {
+			seen[fmt.Sprintf("%s/%s tab %d", u.section, u.portLabel, u.tab)]++
+		}
+		if u.binding != nil {
+			seen["choosing a key"]++
+		}
+	}
+	u.c.Cancel()
+	for i := 0; u.c.Job().Running && i < 200; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	seen["games started"] = started
+	if frames > 3000 || testing.Verbose() {
+		for k, n := range seen {
+			t.Log(k, n)
+		}
+	}
+	for s := range topSections {
+		if seen[fmt.Sprintf("screen %d", topSections[s].screen)] == 0 {
+			t.Errorf("never got to %s", topSections[s].name)
+		}
+	}
+}
