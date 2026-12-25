@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -45,6 +46,7 @@ type Play struct {
 	Detail    string    `json:"detail,omitempty"` // why it failed, one line
 	Seen      bool      `json:"seen,omitempty"`   // the failure was dismissed in the window
 	Reported  bool      `json:"reported,omitempty"`
+	Note      string    `json:"note,omitempty"` // to tell the player once, about a game that did start
 }
 
 // Log is the record kept in dir (the bridge's data folder).
@@ -136,6 +138,19 @@ func (l *Log) Failure() *Play {
 	return &p
 }
 
+// TakeNote returns what there is to tell about the last game, once.
+func (l *Log) TakeNote() string {
+	ps := l.Plays()
+	if len(ps) == 0 || ps[len(ps)-1].Note == "" {
+		return ""
+	}
+	p := ps[len(ps)-1]
+	if l.Mark([]string{p.ID}, func(p *Play) { p.Note = "" }) != nil {
+		return ""
+	}
+	return p.Note
+}
+
 // Total is a package's play time and last play.
 type Total struct {
 	Last    time.Time
@@ -162,10 +177,14 @@ func Totals(ps []Play) map[string]Total {
 
 // Run starts cmd, waits for it and records it as p. What it prints goes to out as well as into the
 // record; capture false (Steam, which stays running behind the command) leaves its output alone.
-func (l *Log) Run(cmd *exec.Cmd, p Play, capture bool, out io.Writer) error {
+func (l *Log) Run(cmd *exec.Cmd, p Play, capture bool, out io.Writer, started ...func(*os.Process)) error {
 	p.ID, p.Command, p.Dir, p.Started = newID(), cmd.Args, cmd.Dir, time.Now()
 	text := &trimmed{}
-	err := run(cmd, capture, io.MultiWriter(out, text))
+	w := io.MultiWriter(out, text)
+	if p.Note != "" {
+		fmt.Fprintln(w, "fps-bridge:", p.Note)
+	}
+	err := run(cmd, capture, w, started)
 	p.Seconds = int(time.Since(p.Started).Round(time.Second) / time.Second)
 	output := clean(text.String())
 	if err != nil {
@@ -185,20 +204,35 @@ func (l *Log) NotStarted(p Play, err error) {
 	l.save(append(l.Plays(), p))
 }
 
-func run(cmd *exec.Cmd, capture bool, w io.Writer) error {
+func run(cmd *exec.Cmd, capture bool, w io.Writer, started []func(*os.Process)) error {
+	start := func() error {
+		err := cmd.Start()
+		for _, fn := range started {
+			if err == nil {
+				fn(cmd.Process)
+			}
+		}
+		return err
+	}
+	startWait := func() error {
+		if err := start(); err != nil {
+			return err
+		}
+		return cmd.Wait()
+	}
 	if !capture {
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		return cmd.Run()
+		return startWait()
 	}
 	master, tty, err := openPTY()
 	if err != nil {
 		cmd.Stdout, cmd.Stderr = w, w
 		cmd.WaitDelay = 2 * time.Second // something the game left running must not hold us up
-		return cmd.Run()
+		return startWait()
 	}
 	defer master.Close()
 	cmd.Stdout, cmd.Stderr = tty, tty
-	if err := cmd.Start(); err != nil {
+	if err := start(); err != nil {
 		tty.Close()
 		return err
 	}

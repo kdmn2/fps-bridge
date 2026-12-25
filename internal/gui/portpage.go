@@ -23,7 +23,9 @@ import (
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/ctl"
 	"fps-bridge/internal/gamepad"
+	"fps-bridge/internal/gyro"
 	"fps-bridge/internal/portset"
+	"fps-bridge/internal/quake"
 )
 
 // A port's settings (package portset): the tabs of its scheme, its keys, and the player's own
@@ -33,6 +35,7 @@ import (
 const (
 	tabKeys   = 100
 	tabConfig = 101
+	tabGyro   = 102 // only the gyro switch: a port without a scheme
 	tabNone   = -1
 )
 
@@ -58,6 +61,8 @@ func (u *ui) tabs() []portTab {
 				out = append(out, portTab{"Buttons", tabKeys})
 			}
 		}
+	} else if u.gyroPort() != nil {
+		out = append(out, portTab{"Gamepad", tabGyro})
 	}
 	return append(out, portTab{"Config file", tabConfig})
 }
@@ -109,6 +114,8 @@ func (u *ui) portView(gtx layout.Context) layout.Dimensions {
 				return u.keysView(gtx)
 			case tabConfig:
 				return u.configView(gtx)
+			case tabGyro:
+				return u.settingsView(gtx, nil)
 			default:
 				return u.settingsView(gtx, u.edit.Scheme.Tabs[t].Settings)
 			}
@@ -311,16 +318,85 @@ func (u *ui) focusedSetting() *portset.Setting {
 		return nil
 	}
 	ss := u.edit.Scheme.Tabs[t].Settings
-	if i := u.nav.cur.index; i < len(ss) {
+	if i := u.nav.cur.index - u.gyroRows(); i >= 0 && i < len(ss) {
 		return &ss[i]
 	}
 	return nil
 }
 
+// gyroPort is the port shown, when it can use this device's own gyro.
+func (u *ui) gyroPort() *quake.Port {
+	if !u.gyroHere {
+		return nil
+	}
+	for _, p := range u.settingPorts(u.section) {
+		if p.Label() == u.portLabel && gyro.Supported(p.Name, p.Flatpak) {
+			return &p
+		}
+	}
+	return nil
+}
+
+// gyroRows is how many rows the gyro switch takes above the open tab's settings: it is on the
+// first tab, which is about the gamepad.
+func (u *ui) gyroRows() int {
+	if t := u.portTab(); (t == 0 || t == tabGyro) && u.gyroPort() != nil {
+		return 1
+	}
+	return 0
+}
+
+// onGyro reports whether the controller is on the gyro switch.
+func (u *ui) onGyro() bool {
+	return u.nav.has && u.nav.cur.zone == zBody && u.nav.cur.index == 0 && u.gyroRows() == 1
+}
+
+func (u *ui) setGyro(on bool) {
+	if p := u.gyroPort(); p != nil && p.Gyro != on {
+		u.said(u.c.SetGyro(u.section, u.portLabel, on))
+	}
+}
+
+func (u *ui) gyroRow(gtx layout.Context) layout.Dimensions {
+	p, b := u.gyroPort(), u.clk("gyro:"+u.section+":"+u.portLabel)
+	for b.Clicked(gtx) {
+		u.setGyro(!p.Gyro)
+		p = u.gyroPort()
+	}
+	state := "Off"
+	if p.Gyro {
+		state = "On"
+	}
+	help := "Uses the built-in gyro. The controller acts as a PlayStation DualSense while the game runs, so button names may change."
+	return u.focusable(gtx, zBody, 0, b, nil, func(gtx layout.Context) layout.Dimensions {
+		return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return u.box(gtx, u.theme.row, 8, 60, u.inset(8, 92, 8, 18), func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+									layout.Rigid(u.text("Enable gyro", style{weight: font.SemiBold, size: 18, color: u.theme.heading, lines: 1})),
+									u.gapX(10), layout.Rigid(u.outlined("This device only", ownLine, ownText)))
+							}),
+							layout.Rigid(u.text(help, style{size: 14, color: muted, lines: 2})))
+					}), u.gapX(20), layout.Rigid(u.strong(state, 16)), u.gapX(12), layout.Rigid(u.switchMark(p.Gyro)))
+			})
+		})
+	})
+}
+
 func (u *ui) settingsView(gtx layout.Context, ss []portset.Setting) layout.Dimensions {
-	u.zone(zBody, &u.setBody, len(ss))
-	return u.list(&u.setBody).Layout(gtx, len(ss), func(gtx layout.Context, i int) layout.Dimensions {
-		return u.inset(0, 0, 6, 0).Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.settingRow(gtx, i, &ss[i]) })
+	first := u.gyroRows()
+	u.zone(zBody, &u.setBody, first+len(ss))
+	return u.list(&u.setBody).Layout(gtx, first+len(ss), func(gtx layout.Context, i int) layout.Dimensions {
+		return u.inset(0, 0, 6, 0).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			if i < first {
+				return u.gyroRow(gtx)
+			}
+			return u.settingRow(gtx, i, &ss[i-first])
+		})
 	})
 }
 

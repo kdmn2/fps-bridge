@@ -130,6 +130,15 @@ Ironwail has no `set` command. Only
 settings and key bindings are passed on, never commands. The base game played without a mod gets the device's
 settings only.
 
+### Gyro on a SteamOS handheld
+
+Steam gives games a virtual Xbox controller without motion sensors. Where the built-in controls are run by
+InputPlumber (SteamOS on the Legion Go S), **Enable gyro** on a port's first tab presents them as a PlayStation
+DualSense while the game runs, and puts them back afterwards (`internal/gyro`). It is off by default, kept per port in
+`config.json` (`"gyro": true`), and offered for Ironwail, vkQuake, Yamagi Quake II and Xash3D, not for their
+Flatpaks. Sensitivity and calibration are the port's own settings. If the switch fails, the game starts without gyro
+and the window says why; if the bridge is killed during a game, its next start puts the controls back.
+
 After a game the bridge compares the config the port wrote with what it was given. When you changed something
 in the game's own menu, Play asks whether it is for every map, only for that one, or to be undone.
 

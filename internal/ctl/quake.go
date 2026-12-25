@@ -12,6 +12,7 @@ import (
 
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/fsutil"
+	"fps-bridge/internal/gyro"
 	"fps-bridge/internal/portset"
 	"fps-bridge/internal/quake"
 	"fps-bridge/internal/state"
@@ -157,6 +158,33 @@ func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID, home
 		return nil, "", err
 	}
 	return cmd, p.Name, nil
+}
+
+// WantsGyro reports whether the port that GamePlayCommand starts is set to use the built-in gyro.
+// couch-quake starts its ports itself.
+func WantsGyro(cfg config.Config, st *state.State, game, mod, portID string) bool {
+	wants := ""
+	if mod != "" {
+		m, err := FindGameMod(st, game, cfg.For(game).BaseDir, mod)
+		if err != nil {
+			return false
+		}
+		wants = m.Port
+	}
+	p, err := modPort(cfg, game, wants, portID)
+	return err == nil && p.Gyro && gyro.Supported(p.Name, p.Flatpak)
+}
+
+// SetGyro stores whether a game's port (by label) uses the built-in gyro.
+func (c *Controller) SetGyro(game, label string, on bool) error {
+	return c.Update(func(n *config.Config) {
+		ps := n.Settings(game).Ports
+		for i := range ps {
+			if ps[i].Label() == label {
+				ps[i].Gyro = on
+			}
+		}
+	})
 }
 
 // PrepareGamePlay readies an installed mod for the port that will run it, right before the start:

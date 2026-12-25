@@ -64,3 +64,11 @@ the settings editor (`internal/portset`: `scheme.go` knows a port's variables, `
 To support another port, add a `Scheme` with names and defaults checked against its source. Schemes so far: Yamagi
 Quake II 8.70, Ironwail 0.8.2 (no `set` command, reads only 255 characters of arguments, its own gamepad button names). Fonts in
 `internal/gui/fonts` are under the SIL OFL.
+
+## Gyro (InputPlumber)
+
+`internal/gyro` switches the built-in controls to `ds5` around a game; `ctl.Recorded` (`internal/ctl/rungame.go`) is the only
+caller, for every game the bridge starts. `gyro.json` in the data folder is the record for putting them back, `games.lock` is held shared by
+every running game. The window is replaced by `play` while a game runs, so it never sees the DualSense. New ports go into
+`gyro.ports` only after their log on a device shows the sensor. Doom is not covered while couch-doom starts it (the user
+means to drop couch-doom): Woof, Nugget Doom, Helion and Nightdive's DOOM + DOOM II have gyro code.

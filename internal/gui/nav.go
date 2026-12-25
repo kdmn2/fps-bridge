@@ -498,6 +498,11 @@ func (u *ui) act(gtx layout.Context, a action) {
 		if u.scrollCrash(a) {
 			return
 		}
+		if u.onGyro() && u.nav.visible && (a == actLeft || a == actRight) {
+			u.setGyro(a == actRight)
+			u.w.Invalidate()
+			return
+		}
 		if s := u.focusedSetting(); s != nil && u.nav.visible && (a == actLeft || a == actRight) {
 			u.step(s, map[action]int{actLeft: -1, actRight: 1}[a], false)
 			u.w.Invalidate()
@@ -540,6 +545,8 @@ func (u *ui) act(gtx layout.Context, a action) {
 	case actClear:
 		if s := u.focusedSetting(); s != nil {
 			u.change(s, s.Default)
+		} else if u.onGyro() {
+			u.setGyro(false)
 		} else if u.portTab() == tabKeys {
 			u.clearKey()
 		}

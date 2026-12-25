@@ -29,6 +29,7 @@ import (
 	"fps-bridge/internal/couchdoom"
 	"fps-bridge/internal/ctl"
 	"fps-bridge/internal/gamepad"
+	"fps-bridge/internal/gyro"
 	"fps-bridge/internal/portset"
 	"fps-bridge/internal/runner"
 	"fps-bridge/internal/savesync"
@@ -92,6 +93,7 @@ type ui struct {
 	madeList  widget.List
 	dropAsked bool
 	edits     int             // changes stored
+	gyroHere  bool            // this device can lend its gyro to a port
 	baseSeen  map[string]bool // folders that hold their game
 
 	changed         *portset.Changed // changed in the last game's menu, not answered yet
@@ -226,6 +228,7 @@ func Run(c *ctl.Controller) {
 	u.loadSettings()
 	u.loadCrash()
 	u.loadChanged()
+	u.msg = u.plays().TakeNote()
 
 	go func() {
 		u.w = new(app.Window)
@@ -243,6 +246,17 @@ func Run(c *ctl.Controller) {
 			}
 		}()
 		u.checkUpdate()
+		go func() {
+			if gyro.Available() {
+				pending <- func() { u.gyroHere = true }
+				u.w.Invalidate()
+			}
+			gyro.RecoverWhenDone(config.DataDir(), func(err error) {
+				msg := "The controller is still a DualSense, and could not be put back: " + err.Error()
+				pending <- func() { u.msg = msg }
+				u.w.Invalidate()
+			})
+		}()
 		go func() { // games played while the server was away
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()

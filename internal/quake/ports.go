@@ -30,6 +30,7 @@ type Port struct {
 	Name    string `json:"name"`
 	Path    string `json:"path,omitempty"`    // program; empty for a Flatpak
 	Flatpak string `json:"flatpak,omitempty"` // Flatpak application ID
+	Gyro    bool   `json:"gyro,omitempty"`    // give it the built-in controls' gyro while it runs (package gyro)
 }
 
 // Label is how the port is shown.

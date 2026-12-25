@@ -277,6 +277,8 @@ func (u *ui) hints() []hint {
 			return []hint{{"Esc", "Cancel"}}
 		case u.portTab() == tabKeys:
 			return []hint{{"A", "Change"}, {"Y", "Clear"}, {"LT RT", "Tab"}, {"B", "Back"}}
+		case u.portTab() == tabGyro:
+			return []hint{{"A", "Change"}, {"LT RT", "Tab"}, {"B", "Back"}}
 		case u.portTab() == tabConfig:
 			return []hint{{"Steam X", "Keyboard"}, {"LT RT", "Tab"}, {"B", "Back"}}
 		case u.portTab() >= 0:

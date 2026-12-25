@@ -23,9 +23,9 @@ import (
 	"fps-bridge/internal/ctl"
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/gui"
+	"fps-bridge/internal/gyro"
 	"fps-bridge/internal/playlog"
 	"fps-bridge/internal/portset"
-	"fps-bridge/internal/quake"
 	"fps-bridge/internal/savesync"
 	"fps-bridge/internal/state"
 	"fps-bridge/internal/syncer"
@@ -105,6 +105,7 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
+	go gyro.RecoverWhenDone(config.DataDir(), func(err error) { log.Print("the controller could not be put back: ", err) })
 	srv := &ui.Server{Ctl: ctl.New(*cfgPath, cfg)}
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
@@ -249,6 +250,7 @@ func playQuake(cfg *config.Config, game, mod, portID string) int {
 	rec.Port = name
 	fmt.Println("Starting", strings.Join(cmd.Args, " "))
 	var watch *portset.Watch
+	wantGyro := false
 	defer func() {
 		if err := watch.Ended(); err != nil {
 			fmt.Fprintln(os.Stderr, "settings changed in the game:", err)
@@ -262,9 +264,10 @@ func playQuake(cfg *config.Config, game, mod, portID string) int {
 		c, name, err := ctl.GamePlayCommand(*cfg, st, game, mod, portID, fsutil.Home(), filepath.SplitList(os.Getenv("PATH")))
 		if name != "couch-quake" {
 			watch = ctl.WatchSettings(*cfg, st, game, mod, portID)
+			wantGyro = ctl.WantsGyro(*cfg, st, game, mod, portID)
 		}
 		return c, err
-	}, game)
+	}, game, &wantGyro)
 }
 
 // playBuild syncs Build saves, runs the best port on a downloaded package, waits, and syncs again.
@@ -291,7 +294,7 @@ func playBuild(cfg *config.Config, mod, portID, mapName string) int {
 		return headlessSaves(cfg, "", "", config.GameBuild)
 	}
 	defer report(cfg)
-	return ctl.RunBetweenSavesWith(name, recorded(rec, func() (*exec.Cmd, error) { return cmd, nil }), syncSaves, swap, os.Stderr)
+	return ctl.RunBetweenSavesWith(name, ctl.Recorded(*cfg, rec, func() (*exec.Cmd, error) { return cmd, nil }, nil), syncSaves, swap, os.Stderr)
 }
 
 // play runs couch-doom between two saves syncs. A failed sync (offline, say) never keeps the
@@ -304,11 +307,11 @@ func play(cfg *config.Config) int {
 	}
 	cmd := exec.Command(exe)
 	cmd.Dir = filepath.Dir(exe)
-	return runBetweenSaves(cfg, playlog.Play{Game: config.GameDoom, Title: "couch-doom", Port: "couch-doom"}, func() (*exec.Cmd, error) { return cmd, nil }, "")
+	return runBetweenSaves(cfg, playlog.Play{Game: config.GameDoom, Title: "couch-doom", Port: "couch-doom"}, func() (*exec.Cmd, error) { return cmd, nil }, "", nil)
 }
 
 // runBetweenSaves syncs saves (of game; "" = both), runs cmd, and syncs saves again.
-func runBetweenSaves(cfg *config.Config, rec playlog.Play, cmd func() (*exec.Cmd, error), game string) int {
+func runBetweenSaves(cfg *config.Config, rec playlog.Play, cmd func() (*exec.Cmd, error), game string, wantGyro *bool) int {
 	syncSaves := func() int {
 		if cfg.ServerURL == "" || cfg.SavesToken == "" {
 			fmt.Println("Saves sync is not set up; skipped")
@@ -317,7 +320,7 @@ func runBetweenSaves(cfg *config.Config, rec playlog.Play, cmd func() (*exec.Cmd
 		return headlessSaves(cfg, "", "", game)
 	}
 	defer report(cfg)
-	return ctl.RunBetweenSavesWith(rec.Port, recorded(rec, cmd), syncSaves, nil, os.Stderr)
+	return ctl.RunBetweenSavesWith(rec.Port, ctl.Recorded(*cfg, rec, cmd, wantGyro), syncSaves, nil, os.Stderr)
 }
 
 // report tells the server how the last games went. It is sent again after the next game, or when
@@ -326,23 +329,6 @@ func report(cfg *config.Config) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	ctl.ReportPlays(ctx, *cfg)
-}
-
-// recorded starts what command returns and keeps what it prints, so the window can show why a game failed. Steam
-// goes on running behind its command, and couch-doom draws on the terminal it is started from:
-// their output is left alone.
-func recorded(rec playlog.Play, command func() (*exec.Cmd, error)) func() error {
-	capture := rec.Port != quake.SteamHalfLife && rec.Game != config.GameDoom
-	return func() error {
-		l := playlog.Open(config.DataDir())
-		cmd, err := command()
-		if err != nil {
-			l.NotStarted(rec, err)
-			return err
-		}
-		cmd.Stdin = os.Stdin
-		return l.Run(cmd, rec, capture, os.Stdout)
-	}
 }
 
 // notStarted records a game that could not be started at all.

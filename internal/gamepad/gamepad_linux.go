@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,17 +29,25 @@ const (
 // Watch sends controller actions to out until the program ends. Devices that come and go
 // are picked up every few seconds.
 func Watch(out chan<- Action) {
-	open := map[string]bool{}
+	open := map[string]*os.File{}
 	for {
-		for _, dev := range pickGamepads() {
-			if open[dev] {
+		picked := pickGamepads()
+		// Steam's controller may appear after the real one was opened (its virtual one goes away for a
+		// moment when package gyro changes the controls): two would count every press twice.
+		for dev, f := range open {
+			if !slices.Contains(picked, dev) {
+				f.Close() // readGamepad ends, and takes it off the list
+			}
+		}
+		for _, dev := range picked {
+			if open[dev] != nil {
 				continue
 			}
 			f, err := os.Open(dev)
 			if err != nil {
 				continue
 			}
-			open[dev] = true
+			open[dev] = f
 			go func(dev string, f *os.File) {
 				readGamepad(f, out)
 				f.Close()
