@@ -14,7 +14,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
+
+	"fps-bridge/internal/fsutil"
 )
 
 // Version is the running build's version ("v1.2.3"); set at build time with
@@ -188,13 +189,13 @@ func apply(ctx context.Context, hc *http.Client, rel *Release, exe string, progr
 // Restart replaces the current process with the (updated) executable and the same arguments.
 func Restart() error {
 	if p := appImagePath(); p != "" {
-		return syscall.Exec(p, os.Args, os.Environ())
+		return fsutil.Replace(p, append([]string{p}, os.Args[1:]...), os.Environ())
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	return syscall.Exec(exe, os.Args, os.Environ())
+	return fsutil.Replace(exe, os.Args, os.Environ())
 }
 
 // newer reports whether tag is a higher version than current.

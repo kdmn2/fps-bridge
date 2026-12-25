@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"gioui.org/app"
@@ -28,6 +27,7 @@ import (
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/couchdoom"
 	"fps-bridge/internal/ctl"
+	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/gamepad"
 	"fps-bridge/internal/gyro"
 	"fps-bridge/internal/portset"
@@ -817,7 +817,7 @@ func openProgram(path string) error {
 	}
 	const script = `"$1"; cd "$2"; shift 2; exec "$@"`
 	args := append([]string{"sh", "-c", script, "sh", path, wd, self}, os.Args[1:]...)
-	if err := syscall.Exec("/bin/sh", args, os.Environ()); err != nil {
+	if err := fsutil.Replace("/bin/sh", args, os.Environ()); err != nil {
 		_ = os.Chdir(wd)
 		return fmt.Errorf("%s: %w", path, err)
 	}
@@ -852,7 +852,7 @@ func handOver(args []string) error {
 	again := append([]string{self}, os.Args[1:]...)
 	run := append(append([]string{}, again...), args...)
 	script := quote(run) + "; exec " + quote(again)
-	return syscall.Exec("/bin/sh", []string{"sh", "-c", script}, os.Environ())
+	return fsutil.Replace("/bin/sh", []string{"sh", "-c", script}, os.Environ())
 }
 
 // scaleEnv is FPS_BRIDGE_SCALE, or DOOM_BRIDGE_SCALE as set before the rename to fps-bridge.
