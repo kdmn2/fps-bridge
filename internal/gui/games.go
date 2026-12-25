@@ -71,8 +71,19 @@ func (u *ui) sideIndex() int {
 	return 0
 }
 
-// openGames starts on the game being looked at, at its port's settings when there are any.
-func (u *ui) openGames() {
+// openGames goes back to the page p was on (back: there was one), unless the library shows another
+// game since. Else it starts on the game being looked at, at its port's settings when there are any.
+func (u *ui) openGames(p place, back bool) {
+	if back && (u.filter == "" || u.filter == p.filter) {
+		label := u.portLabel
+		u.showPort(u.section, label) // reads the port's settings again
+		u.wantFocus(zSections, u.sideIndex())
+		if u.portLabel == label { // the port is still there
+			u.setBody.Position = p.body
+			u.resume(p)
+		}
+		return
+	}
 	g := u.filter
 	if g == "" {
 		if p := ctl.Continue(u.play); p != nil {

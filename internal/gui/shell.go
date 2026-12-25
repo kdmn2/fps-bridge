@@ -29,32 +29,64 @@ var topSections = []section{
 
 const zTop = 1
 
-// open shows one of the top sections.
+// place is where a section was left: the control in use, how far its form was scrolled, and the
+// library's filter at that time. zone is 0 when the focus was on the bar along the top.
+type place struct {
+	zone, index int
+	body        layout.Position
+	filter      string
+}
+
+// open shows one of the top sections, at the place where it was left.
 func (u *ui) open(s screen) {
 	if s == u.screen {
 		return
 	}
 	u.leave()
+	u.places[u.screen] = u.here()
+	p, back := u.places[s]
 	u.screen, u.setStatus, u.msg, u.notice = s, "", "", ""
+	u.setBody.Position = layout.Position{}
 	switch s {
-	case screenPlay:
+	case screenPlay: // always at Continue
 		u.wantFocus(zHero, 0)
 		if !u.playable() {
 			u.wantFocus(zTop, 0)
 		}
 	case screenGet:
-		u.wantFocus(zCols, 0)
+		if back && p.filter != u.filter { // another list now
+			p, u.colList.Position = place{}, layout.Position{}
+		}
+		u.wantFocus(zCols, u.colList.Position.First)
+		u.resume(p)
 	case screenGames:
 		u.loadSettings()
 		u.loadGameSets()
-		u.openGames()
+		u.openGames(p, back)
 	case screenServer:
 		u.loadSettings()
 		u.loadGameSets()
 		u.wantFocus(zBody, 0)
+		u.setBody.Position = p.body
+		u.resume(p)
 	}
-	u.setBody.Position = layout.Position{}
 	u.stored = u.fingerprint()
+}
+
+// here is the place the open section is at.
+func (u *ui) here() place {
+	p := place{body: u.setBody.Position, filter: u.filter}
+	if u.nav.has && u.nav.cur.zone != zTop {
+		p.zone, p.index = u.nav.cur.zone, u.nav.cur.index
+	}
+	return p
+}
+
+// resume puts the focus back on the control that p names, if any.
+func (u *ui) resume(p place) {
+	if p.zone != 0 {
+		u.wantFocus(p.zone, p.index)
+	}
 }
 
 // wantFocus puts the focus on a control as soon as it is laid out.

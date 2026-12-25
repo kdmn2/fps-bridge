@@ -70,6 +70,7 @@ type ui struct {
 	theme          theme  // colours, accent from the filter
 	gen            int    // bumped on each reload, so a late answer is dropped
 	nav            navState
+	places         map[screen]place // where each top section was left
 	pads           chan gamepad.Action
 	clicks         map[string]*widget.Clickable // rows made each frame, by key
 	roundTick      bool                         // tick draws a radio dot (inside choiceRow)
@@ -178,7 +179,7 @@ type ui struct {
 
 // Run opens the window and blocks until it is closed.
 func Run(c *ctl.Controller) {
-	u := &ui{c: c, checked: map[string]bool{}, expanded: map[string]bool{}, clicks: map[string]*widget.Clickable{}, scale: 1,
+	u := &ui{c: c, checked: map[string]bool{}, expanded: map[string]bool{}, clicks: map[string]*widget.Clickable{}, places: map[screen]place{}, scale: 1,
 		pads: make(chan gamepad.Action, 32), gameSets: map[string]*gameSet{}, section: config.GameDoom, floats: map[string]*widget.Float{}, sliding: map[string]float64{}, baseSeen: map[string]bool{}}
 	if v, err := strconv.ParseFloat(scaleEnv(), 32); err == nil && v > 0.3 && v < 5 {
 		u.scale, u.fixedScale = float32(v), true

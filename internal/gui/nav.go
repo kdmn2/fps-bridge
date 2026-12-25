@@ -88,6 +88,10 @@ func (u *ui) zone(id int, list *widget.List, count int) {
 	z := u.nav.zones[id]
 	z.list, z.count = list, count
 	u.nav.zones[id] = z
+	if c := &u.nav.cur; u.nav.pending && c.zone == id && count > 0 && c.index >= count {
+		c.index = count - 1 // the list got shorter while another section was open
+		u.reveal(id, c.index)
+	}
 }
 
 // links sets where the directions lead from zone id's edges.
