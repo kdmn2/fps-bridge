@@ -580,14 +580,8 @@ func (u *ui) loop() error {
 			u.handle(gtx)
 			before := u.glance()
 			switch u.screen {
-			case screenPlay:
-				u.shell(gtx, u.playView)
-			case screenGet:
-				u.shell(gtx, u.getView)
-			case screenGames:
-				u.shell(gtx, u.gamesView)
-			case screenServer:
-				u.shell(gtx, u.serverView)
+			case screenPlay, screenGet, screenGames, screenServer:
+				u.shell(gtx)
 			default:
 				sub := map[screen]layout.Widget{screenPorts: u.portsView, screenLaunch: u.launchView, screenCrash: u.crashView}[u.screen]
 				layout.UniformInset(u.dp(16)).Layout(gtx, sub)

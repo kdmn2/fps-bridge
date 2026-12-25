@@ -114,7 +114,7 @@ func (u *ui) portView(gtx layout.Context) layout.Dimensions {
 				return u.keysView(gtx)
 			case tabConfig:
 				return u.configView(gtx)
-			case tabGyro:
+			case tabGyro, tabNone:
 				return u.settingsView(gtx, nil)
 			default:
 				return u.settingsView(gtx, u.edit.Scheme.Tabs[t].Settings)

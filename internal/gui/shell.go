@@ -171,12 +171,22 @@ func (u *ui) accentGame() string {
 	return u.filter
 }
 
-func (u *ui) shell(gtx layout.Context, body layout.Widget) layout.Dimensions {
+func (u *ui) shell(gtx layout.Context) layout.Dimensions {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(u.topBar),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min = gtx.Constraints.Max
-			return body(gtx)
+			// The bar was laid out first: a press on it may have opened another section just now, and
+			// the one that was open cannot be drawn any more.
+			switch u.screen {
+			case screenGet:
+				return u.getView(gtx)
+			case screenGames:
+				return u.gamesView(gtx)
+			case screenServer:
+				return u.serverView(gtx)
+			}
+			return u.playView(gtx)
 		}),
 		layout.Rigid(u.bottomBar),
 	)
