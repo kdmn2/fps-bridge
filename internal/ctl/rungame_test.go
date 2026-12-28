@@ -124,12 +124,19 @@ func (r *rig) await(name string) string {
 
 func TestGyroNormalExitAndCrash(t *testing.T) {
 	r := newRig(t, true)
+	was := gyro.SystemSDL
+	defer func() { gyro.SystemSDL = was }()
+	r.write("libSDL2", "")
+	gyro.SystemSDL = []string{"/nowhere/libSDL2", filepath.Join(r.bin, "libSDL2")}
 	for body, fails := range map[string]bool{"exit 0": false, "kill -SEGV $$": true} {
 		r.game(body)
 		if err := r.play(); (err != nil) != fails {
 			t.Fatalf("%s: %v", body, err)
 		}
 		env := r.read("game-env")
+		if !strings.Contains(env, "SDL_DYNAMIC_API="+gyro.SystemSDL[1]) {
+			t.Fatalf("the port keeps an SDL of its own:\n%s", env)
+		}
 		if r.read("during") != "ds5" || strings.Contains(env, "SDL_GAMECONTROLLER") || strings.Contains(env, "SteamVirtual") || !strings.Contains(env, "SteamAppId=42") {
 			t.Fatalf("%s: targets %q, environment:\n%s", body, r.read("during"), env)
 		}

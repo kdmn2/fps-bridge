@@ -51,6 +51,8 @@ var (
 	Settle      = time.Second     // for it to be ready after that
 	HidrawGlob  = "/sys/class/hidraw/*/device/uevent"
 	commandTime = 5 * time.Second
+	// SystemSDL is where the system's SDL 2 may be: SteamOS, then others.
+	SystemSDL = []string{"/usr/lib/libSDL2-2.0.so.0", "/usr/lib64/libSDL2-2.0.so.0"}
 )
 
 // ErrStopped is returned by Begin when stop was closed before the game could start.
@@ -346,7 +348,9 @@ func (s *Session) fail(want bool, why string) {
 }
 
 // Env is env as a game needs it to see the DualSense: Steam asks games to ignore every real
-// controller and use its own. Without gyro it is left alone.
+// controller and use its own. Ports packed as AppImages bring an SDL of their own, and one as old
+// as 2.0.20 finds no gyro in the DualSense, so SDL is told to use this system's library instead
+// (SDL_DYNAMIC_API; it keeps its own when that one cannot be used). Without gyro env is left alone.
 func (s *Session) Env(env []string) []string {
 	if !s.On {
 		return env
@@ -355,11 +359,19 @@ func (s *Session) Env(env []string) []string {
 		env = os.Environ()
 	}
 	var out []string
+	own := false
 	for _, e := range env {
-		switch k, _, _ := strings.Cut(e, "="); k {
+		k, _, _ := strings.Cut(e, "=")
+		own = own || k == "SDL_DYNAMIC_API"
+		switch k {
 		case "SDL_GAMECONTROLLER_IGNORE_DEVICES", "SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD", "SteamVirtualGamepadInfo":
 		default:
 			out = append(out, e)
+		}
+	}
+	for _, lib := range SystemSDL {
+		if !own && fsutil.Exists(lib) {
+			out, own = append(out, "SDL_DYNAMIC_API="+lib), true
 		}
 	}
 	return out

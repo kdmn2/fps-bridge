@@ -77,6 +77,8 @@ caller, for every game the bridge starts. `gyro.json` in the data folder is the 
 every running game. The window is replaced by `play` while a game runs, so it never sees the DualSense. New ports go into
 `gyro.ports` only after their log on a device shows the sensor. Doom is not covered while couch-doom starts it (the user
 means to drop couch-doom): Woof, Nugget Doom, Helion and Nightdive's DOOM + DOOM II have gyro code.
+AppImages from `kdmn2/myappimages` bring their own SDL; Ironwail's 2.0.20 has no DualSense gyro, so games with gyro get
+`SDL_DYNAMIC_API=/usr/lib/libSDL2-2.0.so.0` (checked on the Deck: 250 Hz with it, "Gyro sensor not found" without).
 
 ## Downloading ports (`internal/portget`, `internal/ctl/getports.go`, `internal/gui/getports.go`)
 
