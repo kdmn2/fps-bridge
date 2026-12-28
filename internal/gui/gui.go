@@ -107,6 +107,7 @@ type ui struct {
 	offersAt   time.Time
 	offersErr  string
 	offersBusy bool
+	asked      syncAsk         // what the running sync asks
 	getting    []ctl.PortOffer // the first is being downloaded, the others wait
 	getDone    int64
 	getTotal   int64

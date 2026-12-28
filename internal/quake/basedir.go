@@ -146,6 +146,23 @@ func (x *BaseGames) index() {
 	}
 }
 
+// Rescan makes the next look hash the files again, after one was replaced.
+func (x *BaseGames) Rescan() { x.bySum = nil }
+
+// WrongVersion reports that the base game is there with an identifying file that is none of the
+// trusted versions.
+type WrongVersion struct {
+	Name string // the base game's title
+	Path string // the identifying file on this device
+	Sum  string // its SHA-256
+}
+
+func (e *WrongVersion) Error() string {
+	return fmt.Sprintf("needs %s, but the %s in %s is a version the server does not list "+
+		"(SHA-256 %s): add that hash as trusted on the server's %s page, or set the game folder "+
+		"to an install that matches", e.Name, filepath.Base(e.Path), filepath.Dir(e.Path), e.Sum, e.Name)
+}
+
 // Find locates base game id. With trusted hashes, a folder whose identifying file matches one of
 // them is required; without, the slug's usual folder (quake: id1) just has to hold that file.
 func (x *BaseGames) Find(id, title string, trusted []string) (BaseGame, error) {
@@ -195,9 +212,7 @@ func (x *BaseGames) mismatch(name, folder, ident string) error {
 		if p := findCI(dir, ident); p != "" {
 			for sum, f := range x.bySum {
 				if f == filepath.Base(dir) {
-					return fmt.Errorf("needs %s, but the %s in %s is a version the server does not list "+
-						"(SHA-256 %s): add that hash as trusted on the server's %s page, or set the game folder "+
-						"to an install that matches", name, filepath.Base(p), dir, sum, name)
+					return &WrongVersion{Name: name, Path: p, Sum: sum}
 				}
 			}
 		}

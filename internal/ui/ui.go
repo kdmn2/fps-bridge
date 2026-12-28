@@ -36,6 +36,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/config", s.postConfig)
 	mux.HandleFunc("POST /api/sync", s.postSync)
 	mux.HandleFunc("POST /api/cancel", s.postCancel)
+	mux.HandleFunc("POST /api/answer", s.postAnswer)
 	mux.HandleFunc("POST /api/game", s.postGame)
 	mux.HandleFunc("POST /api/quake/scan", s.postQuakeScan)
 	mux.HandleFunc("GET /api/library", s.getLibrary)
@@ -413,6 +414,16 @@ func (s *Server) postSync(w http.ResponseWriter, r *http.Request) {
 func (s *Server) postCancel(w http.ResponseWriter, r *http.Request) {
 	s.Ctl.Cancel()
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// postAnswer answers what the running sync asks (job.ask).
+func (s *Server) postAnswer(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Yes bool }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": s.Ctl.Answer(in.Yes)})
 }
 
 // quakePorts lists the configured Quake ports for the page: label and whether it can start.

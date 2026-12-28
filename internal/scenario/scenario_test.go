@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -87,7 +88,8 @@ var offered = []baseFile{
 
 type server struct {
 	*httptest.Server
-	offerBaseFiles bool // false: a server from before /api/v1/basegames (404)
+	offerBaseFiles bool     // false: a server from before /api/v1/basegames (404)
+	trustQuake     []string // hashes of id1/pak0.pak the owner added
 
 	mu       sync.Mutex
 	baseHits int // base game file downloads
@@ -158,6 +160,9 @@ func newServer(t *testing.T, offerBaseFiles bool) *server {
 		}
 		// Base games marked not commercial are served without trusted hashes.
 		iwad := map[string]any{"gameId": p.baseGame, "title": p.baseGame, "commercial": false, "family": p.family}
+		if p.baseGame == "quake" && len(s.trustQuake) > 0 {
+			iwad["trustedSha256"] = s.trustQuake
+		}
 		m := map[string]any{"rootReleaseId": rel, "family": p.family, "iwad": iwad, "loadOrder": []any{file}}
 		if depFile != nil {
 			m["loadOrder"] = []any{depFile, file}
@@ -272,6 +277,17 @@ func newDevice(t *testing.T, srv *server, setup func(home string, cfg *config.Co
 // syncAll ticks every collection in the library and syncs it the way the window does.
 func (d *device) syncAll(t *testing.T) ctl.Job {
 	t.Helper()
+	j, asked := d.syncAnswering(t, false)
+	if len(asked) > 0 {
+		t.Fatalf("the sync asked %q", asked)
+	}
+	return j
+}
+
+// syncAnswering is syncAll with the player's answer to what the sync asks, and what it asked.
+func (d *device) syncAnswering(t *testing.T, yes bool) (ctl.Job, []string) {
+	t.Helper()
+	var asked []string
 	cols, err := d.c.Library(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -292,7 +308,11 @@ func (d *device) syncAll(t *testing.T) ctl.Job {
 	for {
 		j := d.c.Job()
 		if j.Finished {
-			return j
+			return j, asked
+		}
+		if j.Ask != nil {
+			asked = append(asked, j.Ask.Text)
+			d.c.Answer(yes)
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("sync did not finish; log:\n%s", strings.Join(j.Log, "\n"))
@@ -568,5 +588,87 @@ func TestVerifyFilesRepairsInstalls(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(mine); string(b) != "mine" {
 		t.Error("setting on: the player's own file in the mod folder was not kept")
+	}
+}
+
+// The device's own PAK0.PAK is a version no map accepts, and the server offers one they do: the
+// sync asks once. "No" changes nothing; "yes" puts the server's file in its place under the same
+// name and keeps the old one.
+func TestWrongPakIsReplacedOnlyWhenAgreed(t *testing.T) {
+	srv := newServer(t, true)
+	srv.trustQuake = []string{strings.Repeat("ab", 32), sum([]byte("QUAKE PAK0"))}
+	var id1 string
+	d := newDevice(t, srv, func(home string, cfg *config.Config) {
+		id1 = filepath.Join(home, "games", "Quake", "Id1")
+		os.MkdirAll(id1, 0o755)
+		os.WriteFile(filepath.Join(id1, "PAK0.PAK"), []byte("SHAREWARE"), 0o644)
+		os.WriteFile(filepath.Join(id1, "PAK1.PAK"), []byte("MY PAK1"), 0o644)
+		cfg.Settings(config.GameQuake).BaseDir = filepath.Dir(id1)
+	})
+	before := filesUnder(t, id1)
+
+	j, asked := d.syncAnswering(t, false)
+	if len(asked) != 1 || !strings.Contains(asked[0], "PAK0.PAK.old") {
+		t.Fatalf("asked %q, want one question", asked)
+	}
+	if after := filesUnder(t, id1); !maps.Equal(before, after) {
+		t.Fatalf("answered no, but the folder holds %v", after)
+	}
+	if log := strings.Join(j.Log, "\n"); j.Skipped != 2 || !strings.Contains(log, "Download it") {
+		t.Fatalf("skipped %d; log:\n%s", j.Skipped, log)
+	}
+
+	j, asked = d.syncAnswering(t, true)
+	if len(asked) != 1 {
+		t.Fatalf("asked %q, want one question", asked)
+	}
+	d.requireReady(t, j)
+	want := map[string]string{filepath.Join(id1, "PAK0.PAK"): "QUAKE PAK0", filepath.Join(id1, "PAK0.PAK.old"): "SHAREWARE",
+		filepath.Join(id1, "PAK1.PAK"): "MY PAK1"}
+	if after := filesUnder(t, id1); !maps.Equal(want, after) {
+		t.Fatalf("after yes the folder holds %v", after)
+	}
+	d.requireReady(t, d.syncAll(t)) // nothing left to ask
+}
+
+// Without a fitting version on the server there is nothing to ask, and a cancelled sync does not
+// wait for an answer.
+func TestWrongPakWithoutOffer(t *testing.T) {
+	for _, offers := range []bool{true, false} {
+		srv := newServer(t, offers)
+		srv.trustQuake = []string{strings.Repeat("ab", 32)}
+		d := newDevice(t, srv, func(home string, cfg *config.Config) {
+			dir := filepath.Join(home, "q")
+			os.MkdirAll(filepath.Join(dir, "id1"), 0o755)
+			os.WriteFile(filepath.Join(dir, "id1", "pak0.pak"), []byte("OTHER"), 0o644)
+			cfg.Settings(config.GameQuake).BaseDir = dir
+		})
+		if j := d.syncAll(t); !strings.Contains(strings.Join(j.Log, "\n"), "does not list") {
+			t.Errorf("offers %v: log:\n%s", offers, strings.Join(j.Log, "\n"))
+		}
+		if !offers {
+			continue
+		}
+		srv.trustQuake = append(srv.trustQuake, sum([]byte("QUAKE PAK0")))
+		cols, err := d.c.Library(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.c.StartLibrary([]string{"col_quake"}, cols, "", false); err != nil {
+			t.Fatal(err)
+		}
+		for d.c.Job().Ask == nil && !d.c.Job().Finished {
+			time.Sleep(5 * time.Millisecond)
+		}
+		d.c.Cancel()
+		for i := 0; !d.c.Job().Finished; i++ {
+			if i > 1000 {
+				t.Fatal("a cancelled sync still waits for the answer")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		if d.c.Job().Ask != nil || d.c.Answer(true) {
+			t.Error("the question outlived the sync")
+		}
 	}
 }

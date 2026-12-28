@@ -79,6 +79,7 @@
       <span id="summary" class="mut"></span>
     </div>
     <div class="bar" id="barwrap" hidden><div id="bar"></div></div>
+    <div id="ask" hidden><p id="asktext"></p><button id="askyes">Download it</button> <button id="askno">Keep mine</button></div>
     <pre id="log" hidden></pre>
   </div>
 
@@ -189,6 +190,7 @@ async function loadLibrary() {
 function showJob(job) {
   const active = job.running;
   $('sync').disabled = active; $('cancel').hidden = !active;
+  $('ask').hidden = !job.ask; $('asktext').textContent = job.ask ? job.ask.text : '';
   const show = active || job.finished;
   $('log').hidden = !show; $('barwrap').hidden = !show || !job.total;
   if (show) { $('log').textContent = (job.log || []).join('\n'); $('log').scrollTop = 1e9; }
@@ -211,6 +213,8 @@ $('sync').onclick = async () => {
   catch (e) { $('summary').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 };
 $('cancel').onclick = () => api('/api/cancel', {});
+$('askyes').onclick = () => { $('ask').hidden = true; api('/api/answer', { yes: true }); };
+$('askno').onclick = () => { $('ask').hidden = true; api('/api/answer', { yes: false }); };
 $('all').onclick = () => { visibleCols().forEach(c => { itemsOf(c).forEach(p => selected.delete(p.id)); selected.add(c.id); }); renderCols(); };
 $('none').onclick = () => { visibleCols().forEach(c => { selected.delete(c.id); itemsOf(c).forEach(p => selected.delete(p.id)); }); renderCols(); };
 $('reload').onclick = loadLibrary;

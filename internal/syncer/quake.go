@@ -86,6 +86,7 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 
 	// Phase 1: metadata, base games, and gamedirs that would clash.
 	bases := &quake.BaseGames{BaseDir: basedir, Spec: spec}
+	d.swaps = &baseSwaps{answered: map[string]bool{}}
 	plans := map[string]*quakePlan{}
 	var quakeIDs []string
 	gamedirOwner := map[string]string{} // lower-case gamedir -> package title
@@ -140,7 +141,7 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 		}
 	}
 	if d.Total != nil {
-		d.Total(total)
+		d.Total(total + d.swaps.bytes)
 	}
 
 	// Phase 2: download and install.
@@ -336,6 +337,13 @@ func resolveQuakeAt(ctx context.Context, d Deps, game string, bases *quake.BaseG
 		id, title, folder, ident, trusted = m.Iwad.GameID, m.Iwad.Title, m.Iwad.BaseDir, m.Iwad.IdentFile, m.Iwad.TrustedSha256
 	}
 	pl.base, err = bases.FindIn(id, title, folder, ident, trusted)
+	var wrong *quake.WrongVersion
+	if errors.As(err, &wrong) {
+		if err = swapBase(ctx, d, game, id, pkg.Title, wrong, trusted); err == nil {
+			bases.Rescan()
+			pl.base, err = bases.FindIn(id, title, folder, ident, trusted)
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%s %v", pkg.Title, err)
 	}

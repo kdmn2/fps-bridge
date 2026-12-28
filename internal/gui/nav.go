@@ -348,7 +348,7 @@ func (u *ui) press() {
 	n.visible = true
 	if u.c.Job().Running && (u.screen == screenPlay || u.screen == screenGet) {
 		switch n.cur.zone {
-		case zTop, zFilter, zFooter, zAsk:
+		case zTop, zNeed, zFilter, zFooter, zAsk:
 		default:
 			return // only Cancel and friends while a sync runs
 		}

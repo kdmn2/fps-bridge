@@ -35,6 +35,7 @@ import (
 	"fps-bridge/internal/portset"
 	"fps-bridge/internal/quake"
 	"fps-bridge/internal/state"
+	"fps-bridge/internal/syncer"
 )
 
 // fuzzDevice is a device with ports for every game, installed maps, plays, and a server with
@@ -111,7 +112,23 @@ func fuzzDevice(t *testing.T) (*ctl.Controller, []string) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		// Quake's maps want another pak0.pak than the device's, and the server has it: syncs ask.
+		if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/packages/pkg_quake_"); ok {
+			json.NewEncoder(w).Encode(map[string]any{"packageId": "pkg_quake_" + id, "family": "quake", "title": "Map " + id, "latestReleaseId": "rel_" + id})
+			return
+		}
+		if _, ok := strings.CutSuffix(r.URL.Path, "/manifest"); ok {
+			json.NewEncoder(w).Encode(map[string]any{"rootReleaseId": "rel", "family": "quake", "layout": map[string]any{"model": "gamedir", "gamedir": "m"},
+				"iwad":      map[string]any{"gameId": "quake", "title": "Quake", "baseDir": "id1", "identFile": "pak0.pak", "trustedSha256": []string{sum}},
+				"loadOrder": []any{map[string]any{"fileId": "gone", "name": "m.zip", "size": 1, "sha256": sum}}})
+			return
+		}
 		switch r.URL.Path {
+		case "/api/v1/files/pak":
+			w.Write(program)
+		case "/api/v1/basegames":
+			json.NewEncoder(w).Encode(map[string]any{"items": []any{map[string]any{"slug": "quake", "title": "Quake", "family": "quake", "baseDir": "id1", "identFile": "pak0.pak",
+				"files": []any{map[string]any{"fileId": "pak", "path": "id1/pak0.pak", "size": len(program), "sha256": sum}}}}})
 		case "/api/v1/collections":
 			json.NewEncoder(w).Encode(map[string]any{"items": cols})
 		case "/api/v1/packages":
@@ -163,6 +180,7 @@ func TestRandomPresses(t *testing.T) {
 	replaceProcess = func(string, []string, []string) error { started++; return os.ErrPermission }
 
 	c, programs := fuzzDevice(t)
+	good := c.Config().Clone()
 	u := newUI(c)
 	u.reload()
 	rnd := rand.New(rand.NewSource(seed))
@@ -185,6 +203,7 @@ func TestRandomPresses(t *testing.T) {
 	keys := []key.Name{key.NameUpArrow, key.NameDownArrow, key.NameLeftArrow, key.NameRightArrow, key.NameEscape, key.NamePageUp,
 		key.NamePageDown, key.NameReturn, key.NameSpace, key.NameTab, "A", "`", key.NameF11}
 	seen := map[string]int{}
+	var lastAsk *syncer.BaseQuestion
 	at := func() f32.Point { return f32.Pt(rnd.Float32()*float32(size.X), rnd.Float32()*float32(size.Y)) }
 	for ; frame < frames; frame++ {
 		var evs []event.Event
@@ -240,6 +259,18 @@ func TestRandomPresses(t *testing.T) {
 				note("look for ports")
 				u.offersAt = time.Time{}
 				u.lookForPorts()
+			case k < 98 && rnd.Intn(2) == 0: // the player's own version is back, and a sync will ask
+				if !u.c.Job().Running {
+					os.WriteFile(filepath.Join(os.Getenv("HOME"), "quake", "id1", "pak0.pak"), []byte("x"), 0o644)
+					u.c.Update(func(n *config.Config) { // typing may have spoiled these
+						n.ServerURL, n.Token, n.HiddenGames = good.ServerURL, good.Token, good.HiddenGames
+						n.Settings("quake").BaseDir = good.For("quake").BaseDir
+					})
+					u.setFilter("quake")
+					u.checked["pkg_quake_3"] = true
+					u.startSync()
+				}
+				note("sync")
 			case k < 98:
 				u.gyroHere = !u.gyroHere
 				note("gyro %v", u.gyroHere)
@@ -260,6 +291,13 @@ func TestRandomPresses(t *testing.T) {
 		seen[fmt.Sprintf("screen %d", u.screen)]++
 		if u.screen == screenGames {
 			seen[fmt.Sprintf("%s/%s tab %d", u.section, u.portLabel, u.tab)]++
+		}
+		if q := u.asked.q; q != nil {
+			seen["frames with a question"]++
+			if q != lastAsk {
+				seen["questions"]++
+			}
+			lastAsk = q
 		}
 		if u.binding != nil {
 			seen["choosing a key"]++
@@ -282,6 +320,12 @@ func TestRandomPresses(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	seen["games started"] = started
+	if olds, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), "quake", "id1", "*.old*")); len(olds) > 0 {
+		seen["files replaced"] = len(olds)
+	}
+	if frames >= 3000 && seen["questions"] == 0 {
+		t.Error("no sync ever asked anything")
+	}
 	if frames > 3000 || testing.Verbose() {
 		for k, n := range seen {
 			t.Log(k, n)

@@ -28,7 +28,10 @@ var topSections = []section{
 	{screenPlay, "Play"}, {screenGet, "Get maps"}, {screenGames, "Source ports"}, {screenServer, "Saves and server"},
 }
 
-const zTop = 1
+const (
+	zTop  = 1
+	zNeed = 2 // a sync's question, below the bar on every section
+)
 
 // place is where a section was left: the control in use, how far its form was scrolled, and the
 // library's filter at that time. zone is 0 when the focus was on the bar along the top.
@@ -177,6 +180,7 @@ func (u *ui) accentGame() string {
 func (u *ui) shell(gtx layout.Context) layout.Dimensions {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(u.topBar),
+		layout.Rigid(u.syncQuestion),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min = gtx.Constraints.Max
 			// The bar was laid out first: a press on it may have opened another section just now, and
@@ -319,6 +323,8 @@ func (u *ui) bottomLine() layout.Widget {
 		return u.text(s, c)
 	}
 	switch {
+	case job.Ask != nil && u.binding == nil:
+		return line("The sync waits for your answer.", style{color: u.theme.fg})
 	case u.binding != nil:
 		return line(u.bindingText(), style{color: u.theme.fg})
 	case u.msg != "":

@@ -34,6 +34,11 @@ type Deps struct {
 	Progress        func(delta int64) // bytes downloaded since the last call
 	Total           func(total int64) // total bytes the sync will fetch at most
 	DeleteFiles     bool              // remove library files of packages no longer wanted
+	// AskBase (optional) asks the player whether the server's copy of a base game file may take the
+	// place of theirs, which no map accepts. Without it the answer is no.
+	AskBase func(context.Context, BaseQuestion) bool
+
+	swaps *baseSwaps // what was asked during this sync
 }
 
 type Result struct {

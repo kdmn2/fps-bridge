@@ -35,6 +35,8 @@ type Job struct {
 	Synced   int      `json:"synced"`
 	Skipped  int      `json:"skipped"`
 	Summary  string   `json:"summary,omitempty"` // what a saves sync did, in words
+	// Ask is what the running sync waits to be told (see Answer), nil when it waits for nothing.
+	Ask *syncer.BaseQuestion `json:"ask,omitempty"`
 }
 
 type Controller struct {
@@ -45,6 +47,7 @@ type Controller struct {
 	cfg    config.Config
 	job    Job
 	cancel context.CancelFunc
+	answer chan bool // the open question's (job.Ask)
 }
 
 func New(cfgPath string, cfg *config.Config) *Controller {
@@ -163,6 +166,38 @@ func (c *Controller) mutate(fn func(*Job)) {
 	fn(&c.job)
 	c.mu.Unlock()
 	c.changed()
+}
+
+// askBase puts a question of the running sync into the job and waits for Answer. A cancelled sync
+// answers no.
+func (c *Controller) askBase(ctx context.Context, q syncer.BaseQuestion) bool {
+	ch := make(chan bool, 1)
+	c.mu.Lock()
+	c.answer, c.job.Ask = ch, &q
+	c.mu.Unlock()
+	c.changed()
+	yes := false
+	select {
+	case yes = <-ch:
+	case <-ctx.Done():
+	}
+	c.mu.Lock()
+	c.answer, c.job.Ask = nil, nil
+	c.mu.Unlock()
+	c.changed()
+	return yes
+}
+
+// Answer answers the question the running sync asks (Job.Ask); it reports false when none is open.
+func (c *Controller) Answer(yes bool) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.answer == nil {
+		return false
+	}
+	c.answer <- yes
+	c.answer, c.job.Ask = nil, nil
+	return true
 }
 
 // Cancel stops a running sync.

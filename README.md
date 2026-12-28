@@ -51,7 +51,11 @@ server**. A row of chips filters Play and Get maps to one game; the window wears
   commercially" on its game page and uploaded them, such as `id1/pak0.pak`), a sync of that game
   downloads them onto a device that does not have the game: into the game's base folder, or, when
   none is set or found, into `<library>/base/<game>`, which then becomes the base folder. It only
-  adds missing files: a game the device already has is left alone and no file is ever replaced.
+  adds missing files: a game the device already has is left alone. One exception, and only when you
+  say so: when the device's own file (such as `PAK0.PAK`) is a version the maps do not accept and the
+  server has one they do, the sync asks. "Download it" puts the server's file in its place, checked by
+  SHA-256, and keeps yours beside it as `PAK0.PAK.old`; "Keep mine" changes nothing and skips those
+  maps. `fps-bridge sync` in a terminal never asks and never replaces a file.
 - **Collections** (Get maps): tick the ones to keep on this device. A collection may hold packages of several games;
   each game gets the collections that hold its packages. ▸ (or Right on the controller; Left closes it)
   lists a collection's packages: tick single ones instead of the whole collection. A ticked
@@ -176,7 +180,7 @@ where couch-doom is (`~/Apps`, `~/Applications`, `~/Games`, `~/Documents`, `~/Do
    and vice versa) and reads each latest release's manifest.
 2. Finds the base game the release names (`quake`, `hipnotic` or `rogue`) by the SHA-256 of
    `<base folder>/*/pak0.pak`; without trusted hashes the slug's folder (`quake` → `id1`) only needs a
-   `pak0.pak`. Base game files are never downloaded or written.
+   `pak0.pak`. A `pak0.pak` of another version is replaced only after asking (see "Base game files").
 3. Downloads the release's zips (verified, resumable) into `<library>/releases/<releaseId>/` and unpacks them,
    in load order, into **one folder, `<base folder>/<gamedir>`**: only the entries under each zip's
    archive root, with that prefix stripped, later files overwriting earlier ones. An entry marked

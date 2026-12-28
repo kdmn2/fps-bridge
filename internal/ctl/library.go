@@ -348,6 +348,7 @@ func (c *Controller) StartLibrary(selected []string, cols []LibraryCollection, o
 				Log:      func(m string) { c.mutate(func(j *Job) { j.Log = append(j.Log, m) }) },
 				Progress: func(n int64) { c.mutate(func(j *Job) { j.Done += n }) },
 				Total:    func(n int64) { c.mutate(func(j *Job) { j.Total = n }) },
+				AskBase:  c.askBase,
 			}
 			res, err := syncer.ForGame(pl.game)(ctx, deps, pl.selected)
 			if res != nil {
