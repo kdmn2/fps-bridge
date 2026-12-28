@@ -393,11 +393,18 @@ func holdsSaves(dir string) bool {
 }
 
 // quakeFolder is where port keeps a gamedir's saves. Ironwail may use its user folder
-// (~/.ironwail/<gamedir>, or the Flatpak's copy) instead of the gamedir: the first of those
+// (~/.ironwail/<gamedir>, or the Flatpak's copy) instead of the gamedir. The program itself tells
+// which (quake.Port.IronwailUserDir); when it cannot be read, the first of those
 // folders that holds saves wins, else an existing user folder, else the gamedir. Other ports
 // write into the gamedir.
 func quakeFolder(p quake.Port, home, gamedirPath, gamedir string) string {
 	if !p.IsIronwail() {
+		return gamedirPath
+	}
+	if userDir, known := p.IronwailUserDir(); known {
+		if userDir {
+			return quake.IronwailUserDirs(home, gamedir)[0]
+		}
 		return gamedirPath
 	}
 	cands := append(quake.IronwailUserDirs(home, gamedir), gamedirPath)
@@ -639,6 +646,9 @@ func conflictName(abs, device string) string {
 func Sync(ctx context.Context, d Deps) (*Result, error) {
 	res := &Result{}
 	d.adoptSpace()
+	if d.Game == "" || d.Game == config.GameQuake {
+		MoveIronwailSaves(d.Cfg, d.State, fsutil.Home(), d.logf)
+	}
 	ts := targets(d.Cfg, d.State, d.Game)
 	if len(ts) == 0 {
 		d.logf("No save folders to sync yet (sync some maps and add a source port first)")
@@ -788,6 +798,9 @@ func Pull(ctx context.Context, d Deps, from string) (*Result, error) {
 		return nil, errors.New("pick a different device to pull from")
 	}
 	d.adoptSpace()
+	if d.Game == "" || d.Game == config.GameQuake {
+		MoveIronwailSaves(d.Cfg, d.State, fsutil.Home(), d.logf)
+	}
 	ts := targets(d.Cfg, d.State, d.Game)
 	items, err := d.API.List(ctx, from)
 	if err != nil {

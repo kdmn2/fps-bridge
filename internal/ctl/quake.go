@@ -15,6 +15,7 @@ import (
 	"fps-bridge/internal/gyro"
 	"fps-bridge/internal/portset"
 	"fps-bridge/internal/quake"
+	"fps-bridge/internal/savesync"
 	"fps-bridge/internal/state"
 )
 
@@ -189,8 +190,13 @@ func (c *Controller) SetGyro(game, label string, on bool) error {
 
 // PrepareGamePlay readies an installed mod for the port that will run it, right before the start:
 // the player's settings for every mod are put into its folder; and vkQuake2 only reads paks named
-// pak0.pak to pak9.pak, so the mod's others get such a name too. Only folders the bridge installed are touched.
+// pak0.pak to pak9.pak, so the mod's others get such a name too. Ironwail's saves are put where
+// the installed build reads them. Only folders the bridge installed are touched.
 func PrepareGamePlay(cfg config.Config, st *state.State, game, mod, portID string) error {
+	if game == config.GameQuake {
+		// Also done by every saves sync; this is for players without one.
+		savesync.MoveIronwailSaves(&cfg, st, fsutil.Home(), func(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...) })
+	}
 	if quake.SpecFor(game) == nil || mod == "" {
 		return nil
 	}

@@ -220,7 +220,9 @@ mission-pack mods, the extra arguments, and `+map <startMap>` when the release n
 **Saves**: saves sync also covers Quake, per installed package and port, like Doom's per package and port:
 the top-level `*.sav` files and `config.cfg` go to the package's scope as `<port>/<file>` (for example
 `package/<id>`, `ironwail/s0.sav`). Each configured Quake port gets its folder (the chosen port first). For most
-ports that is the gamedir. Ironwail may keep them in its user folder instead, so for Ironwail the first of
+ports that is the gamedir. Newer Ironwail builds use `~/.ironwail/<gamedir>` instead and show only the saves there,
+so the bridge looks into the installed program to see which kind it is, and when that changes (after an update, say)
+it moves the Ironwail saves it synced to the folder the new build reads. For an Ironwail it cannot tell, the first of
 `~/.ironwail/<gamedir>`, `~/.var/app/io.github.andrei_drexler.ironwail/.ironwail/<gamedir>`,
 `~/.var/app/io.github.andrei_drexler.ironwail/data/ironwail/<gamedir>` and the gamedir that holds `*.sav`
 files is used (else an existing user folder, else the gamedir). A folder is only mapped for one port. With no
