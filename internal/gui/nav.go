@@ -220,6 +220,16 @@ func (u *ui) move(gtx layout.Context, a action) {
 			return
 		}
 	}
+	if ro := n.zones[z].rowOf; n.zones[z].cols < 2 && i < len(ro) {
+		if j, ok := rowStep(ro, i, a); ok {
+			u.focusAt(gtx, z, j)
+			return
+		} else if a == actDown {
+			i = len(ro) - 1 // on into the next zone, also from the first of two in the last row
+		} else if a == actUp {
+			i = 0
+		}
+	}
 	switch a {
 	case actUp:
 		if i > 0 && !row && n.zones[z].cols < 2 {
@@ -274,6 +284,29 @@ func (u *ui) move(gtx layout.Context, a action) {
 		}
 		u.focusAt(gtx, t, j)
 	}
+}
+
+// rowStep is the item a direction leads to in a list where a row can hold two controls: up and
+// down go to the first of another row, left and right stay in the row. False at its edge.
+func rowStep(rowOf []int, i int, a action) (int, bool) {
+	step := 1
+	if a == actUp || a == actLeft {
+		step = -1
+	}
+	j := i + step
+	if a == actLeft || a == actRight {
+		return j, j >= 0 && j < len(rowOf) && rowOf[j] == rowOf[i]
+	}
+	for j >= 0 && j < len(rowOf) && rowOf[j] == rowOf[i] {
+		j += step
+	}
+	if j < 0 || j >= len(rowOf) {
+		return 0, false
+	}
+	for j > 0 && rowOf[j-1] == rowOf[j] {
+		j--
+	}
+	return j, true
 }
 
 // gridStep is the item a direction leads to in a grid of c columns, false at its edge.

@@ -333,7 +333,16 @@ func RunningPort(cfg config.Config) string {
 
 // StartSaves syncs saves and config files with the server in the background. With pullFrom set
 // it copies that other device's files here instead. It shares the job log with Start.
-func (c *Controller) StartSaves(pullFrom string) error {
+func (c *Controller) StartSaves(pullFrom string) error { return c.startSaves(pullFrom, nil) }
+
+// SettleSave settles a save that changed on both sides (savesync.Conflict.ID) and syncs: with
+// useServer the server's version comes here, else this device's goes to the server.
+func (c *Controller) SettleSave(id string, useServer bool) error {
+	return c.startSaves("", func(ctx context.Context, d savesync.Deps) error { return savesync.Settle(ctx, d, id, useServer) })
+}
+
+// startSaves runs first (nil: nothing), then the sync or the pull.
+func (c *Controller) startSaves(pullFrom string, first func(context.Context, savesync.Deps) error) error {
 	c.mu.Lock()
 	if c.job.Running {
 		c.mu.Unlock()
@@ -367,7 +376,12 @@ func (c *Controller) StartSaves(pullFrom string) error {
 		}
 		var res *savesync.Result
 		var err error
-		if pullFrom != "" {
+		if first != nil {
+			err = first(ctx, deps)
+		}
+		if err != nil {
+			err = fmt.Errorf("the save was not settled: %w", err)
+		} else if pullFrom != "" {
 			res, err = savesync.Pull(ctx, deps, pullFrom)
 		} else {
 			res, err = savesync.Sync(ctx, deps)
@@ -413,7 +427,7 @@ func savesSummary(r *savesync.Result) string {
 		parts = append(parts, files(r.Downloaded)+" fetched from the server")
 	}
 	if r.Conflicts > 0 {
-		parts = append(parts, files(r.Conflicts)+" changed on both sides (see the log)")
+		parts = append(parts, files(r.Conflicts)+" changed on both sides (choose under Saves and server)")
 	}
 	switch {
 	case len(parts) > 0:

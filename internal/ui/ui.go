@@ -13,6 +13,7 @@ import (
 	"fps-bridge/internal/build"
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/ctl"
+	"fps-bridge/internal/savesync"
 	"fps-bridge/internal/syncer"
 )
 
@@ -44,6 +45,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/play", s.getPlay)
 	mux.HandleFunc("POST /api/play", s.postPlay)
 	mux.HandleFunc("POST /api/scan", s.postScan)
+	mux.HandleFunc("GET /api/saves/conflicts", s.getConflicts)
+	mux.HandleFunc("POST /api/saves/settle", s.postSettle)
 	return guard(mux)
 }
 
@@ -468,4 +471,38 @@ func (s *Server) postQuakeScan(w http.ResponseWriter, r *http.Request) {
 		added = []string{}
 	}
 	writeJSON(w, 200, map[string]any{"added": added})
+}
+
+// getConflicts lists the saves that changed here and on the server.
+func (s *Server) getConflicts(w http.ResponseWriter, r *http.Request) {
+	p, _, err := s.Ctl.CheckSaves(r.Context())
+	if err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	if p.Items == nil {
+		p.Items = []savesync.Conflict{}
+	}
+	writeJSON(w, 200, p.Items)
+}
+
+// postSettle keeps this device's version of one of them, or takes the server's.
+func (s *Server) postSettle(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID   string `json:"id"`
+		Keep string `json:"keep"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	if in.ID == "" || in.Keep != "device" && in.Keep != "server" {
+		fail(w, 400, errors.New("id and keep (device or server) are needed"))
+		return
+	}
+	if err := s.Ctl.SettleSave(in.ID, in.Keep == "server"); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, 202, map[string]bool{"started": true})
 }

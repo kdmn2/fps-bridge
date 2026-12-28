@@ -225,6 +225,9 @@ func (u *ui) formView(gtx layout.Context, rows []setRow) layout.Dimensions {
 		if r.focus {
 			rowOf = append(rowOf, i)
 		}
+		if r.pair {
+			rowOf = append(rowOf, i)
+		}
 	}
 	u.zone(zBody, &u.setBody, len(rowOf))
 	z := u.nav.zones[zBody]
@@ -232,7 +235,9 @@ func (u *ui) formView(gtx layout.Context, rows []setRow) layout.Dimensions {
 	u.nav.zones[zBody] = z
 	item := map[int]int{}
 	for o, r := range rowOf {
-		item[r] = o
+		if o == 0 || rowOf[o-1] != r {
+			item[r] = o
+		}
 	}
 	return u.list(&u.setBody).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
 		return u.inset(0, 0, 8, 0).Layout(gtx, func(gtx layout.Context) layout.Dimensions { return rows[i].w(gtx, item[i]) })

@@ -642,6 +642,33 @@ func conflictName(abs, device string) string {
 	return strings.TrimSuffix(abs, ext) + ".conflict-" + device + "-" + time.Now().Format("20060102-150405") + ext
 }
 
+// bothSides lists the files here and on the server that ts maps, and the keys of either in order.
+func bothSides(ctx context.Context, d Deps, ts []target) (local map[string]localFile, remote map[string]bmm.SaveItem, order []string, err error) {
+	items, err := d.API.List(ctx, d.space())
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	local, remote = map[string]localFile{}, map[string]bmm.SaveItem{}
+	for _, t := range ts {
+		for _, f := range scan(t) {
+			k := baseKey(f.scope, f.path)
+			if _, dup := local[k]; !dup {
+				local[k] = f
+				order = append(order, k)
+			}
+		}
+	}
+	for _, it := range items {
+		k := baseKey(it.Scope, it.Path)
+		remote[k] = it
+		if _, here := local[k]; !here && resolve(ts, it.Scope, it.Path) != "" {
+			order = append(order, k)
+		}
+	}
+	sort.Strings(order)
+	return local, remote, order, nil
+}
+
 // Sync reconciles this device's files with the server.
 func Sync(ctx context.Context, d Deps) (*Result, error) {
 	res := &Result{}
@@ -654,41 +681,16 @@ func Sync(ctx context.Context, d Deps) (*Result, error) {
 		d.logf("No save folders to sync yet (sync some maps and add a source port first)")
 		return res, nil
 	}
-	remoteItems, err := d.API.List(ctx, d.space())
+	local, remote, order, err := bothSides(ctx, d, ts)
 	if err != nil {
 		return nil, err
-	}
-	remote := map[string]bmm.SaveItem{}
-	for _, it := range remoteItems {
-		remote[baseKey(it.Scope, it.Path)] = it
-	}
-	local := map[string]localFile{}
-	for _, t := range ts {
-		for _, f := range scan(t) {
-			if _, dup := local[baseKey(f.scope, f.path)]; !dup {
-				local[baseKey(f.scope, f.path)] = f
-			}
-		}
 	}
 	res.Local = len(local)
 	if sum := foundSummary(d.State, local); sum != "" {
 		d.logf("Save files on this device: %s", sum)
 	}
-	keys := map[string]bool{}
-	for k := range local {
-		keys[k] = true
-	}
-	for k, it := range remote {
-		if resolve(ts, it.Scope, it.Path) != "" {
-			keys[k] = true
-		}
-	}
-	var order []string
-	for k := range keys {
-		order = append(order, k)
-	}
-	sort.Strings(order)
 
+	slots := waitingSlots(local, remote, d.State.Saves)
 	for _, k := range order {
 		if err := ctx.Err(); err != nil {
 			return res, err
@@ -696,6 +698,10 @@ func Sync(ctx context.Context, d Deps) (*Result, error) {
 		l, hasL := local[k]
 		r, hasR := remote[k]
 		b, hasB := d.State.Saves[k]
+		if waits(slots, k, l, hasL, r, hasR, b, hasB) {
+			res.Unchanged++
+			continue
+		}
 		scope, path, _ := strings.Cut(k, "|")
 		warn := func(format string, a ...any) {
 			msg := fmt.Sprintf(format, a...)
@@ -858,7 +864,8 @@ func Pull(ctx context.Context, d Deps, from string) (*Result, error) {
 
 // Pending counts what a Sync would do right now.
 type Pending struct {
-	ToUpload, ToDownload, Conflicts int
+	ToUpload, ToDownload, Conflicts int        // files
+	Items                           []Conflict // what the player has to settle (Settle)
 }
 
 // None reports whether the two sides already agree.
@@ -876,39 +883,22 @@ func Check(ctx context.Context, d Deps) (Pending, error) {
 	if owner := d.State.SavesSpace; owner != d.space() && !(owner == "" && d.Cfg.DeviceID == d.space()) {
 		bases = nil // recorded against another save space; Sync will start afresh
 	}
-	remoteItems, err := d.API.List(ctx, d.space())
+	local, remote, keys, err := bothSides(ctx, d, ts)
 	if err != nil {
 		return p, err
 	}
-	remote := map[string]bmm.SaveItem{}
-	for _, it := range remoteItems {
-		remote[baseKey(it.Scope, it.Path)] = it
-	}
-	local := map[string]localFile{}
-	for _, t := range ts {
-		for _, f := range scan(t) {
-			if _, dup := local[baseKey(f.scope, f.path)]; !dup {
-				local[baseKey(f.scope, f.path)] = f
-			}
-		}
-	}
-	keys := map[string]bool{}
-	for k := range local {
-		keys[k] = true
-	}
-	for k, it := range remote {
-		if resolve(ts, it.Scope, it.Path) != "" {
-			keys[k] = true
-		}
-	}
-	for k := range keys {
+	list := conflictList{}
+	slots := waitingSlots(local, remote, bases)
+	for _, k := range keys {
 		if err := ctx.Err(); err != nil {
 			return p, err
 		}
 		l, hasL := local[k]
 		r, hasR := remote[k]
 		b, hasB := bases[k]
+		before := p.Conflicts
 		switch {
+		case waits(slots, k, l, hasL, r, hasR, b, hasB):
 		case !hasR && hasL:
 			p.ToUpload++
 		case hasR && !hasL:
@@ -921,12 +911,17 @@ func Check(ctx context.Context, d Deps) (Pending, error) {
 		case hasB && b.SHA256 == l.sha:
 			p.ToDownload++
 		default:
-			if hasB && b.ConflictSHA == r.SHA256 && (b.ConflictFile == "" || !fsutil.Exists(b.ConflictFile)) {
-				p.ToUpload++ // the conflict copy was removed: the local file will win
-			} else {
+			if unsettled(l, r.SHA256, b, hasB) {
 				p.Conflicts++
+			} else {
+				p.ToUpload++ // the conflict copy was removed: the local file will win
 			}
 		}
+		if hasL && hasR && l.sha != r.SHA256 {
+			mod, _ := time.Parse(time.RFC3339, r.ModifiedAt)
+			list.add(d.State, l, mod, p.Conflicts > before)
+		}
 	}
+	p.Items = list.sorted()
 	return p, nil
 }

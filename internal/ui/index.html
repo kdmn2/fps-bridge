@@ -238,7 +238,8 @@ function renderSettings() {
       check('verify_files', 'Check installed files on every sync', c.verify_files, 're-downloads or re-unpacks whatever differs from the manager; slower, most of all with big Quake mods');
   } else if (section === 'saves') {
     h = `<h3>Saves</h3>` + check('auto_sync_saves', 'Sync saves automatically when FPS Bridge opens', c.auto_sync_saves) +
-      check('device_saves', 'Keep this device’s saves apart', c.device_saves, 'off: every device shares one save space');
+      check('device_saves', 'Keep this device’s saves apart', c.device_saves, 'off: every device shares one save space') + `<div id="conflicts"></div>`;
+    loadConflicts();
   } else if (g) {
     h = `<h3>${badge(g.id)} ${esc(g.title)}</h3>` + check('shown', `Show ${g.title} in the library`, g.shown, 'off: hidden and not synced');
     if (g.id === 'doom') {
@@ -264,6 +265,25 @@ function renderSettings() {
     try { const r = await api('/api/scan', { game:section }); $('scanmsg').textContent = r.added.length ? 'Added: ' + r.added.join(', ') : 'No new ports found.'; await refresh(); renderSettings(); }
     catch (e) { $('scanmsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   };
+}
+async function loadConflicts() {
+  let list = [];
+  try { list = await api('/api/saves/conflicts'); } catch (e) { if ($('conflicts')) $('conflicts').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  if (!$('conflicts') || !list.length) { if ($('conflicts')) $('conflicts').innerHTML = ''; return; }
+  const when = t => t.startsWith('0001') ? 'unknown time' : new Date(t).toLocaleString();
+  $('conflicts').innerHTML = `<h3>Choose which saves to keep</h3><p class="mut">These changed here and on another device. The version you don’t choose is kept too: this device’s in the same folder, the server’s among its older versions.</p>` +
+    list.map((c, i) => `<div class="prow"><span class="grow"><strong>${esc(c.title)} · ${esc(c.what)}</strong><br><span class="mut">This device: ${esc(when(c.here))} · Server: ${esc(when(c.server))}</span></span>
+      <button type="button" data-c="${i}" data-keep="device">Keep this device’s</button> <button type="button" data-c="${i}" data-keep="server">Use the server’s</button></div>`).join('') + `<span id="settlemsg" class="err"></span>`;
+  document.querySelectorAll('#conflicts button').forEach(b => b.onclick = async () => {
+    document.querySelectorAll('#conflicts button').forEach(x => x.disabled = true);
+    let msg = '';
+    try {
+      await api('/api/saves/settle', { id: list[+b.dataset.c].id, keep: b.dataset.keep });
+      for (;;) { await new Promise(r => setTimeout(r, 300)); const j = (await api('/api/state')).job; if (!j.running) { msg = j.error || ''; break; } }
+    } catch (e) { msg = e.message; }
+    await loadConflicts();
+    if ($('settlemsg')) $('settlemsg').textContent = msg;
+  });
 }
 function collect() {
   const v = id => $(id) ? $(id).value : undefined, b = id => $(id) ? String($(id).checked) : undefined;

@@ -93,6 +93,7 @@ func (u *ui) storeAll() error {
 // setRow is one row of a settings section; focus says whether it holds a control.
 type setRow struct {
 	focus bool
+	pair  bool // two controls, items item and item+1
 	w     func(gtx layout.Context, item int) layout.Dimensions
 }
 
@@ -303,8 +304,8 @@ func (u *ui) serverRows() []setRow {
 	if u.savesSet {
 		stok += " (saved; leave blank to keep)"
 	}
-	return []setRow{
-		u.pageHead("Saves and server", "Where maps come from, and where your saves go."),
+	rows := append([]setRow{u.pageHead("Saves and server", "Where maps come from, and where your saves go.")}, u.conflictRows()...)
+	return append(rows,
 		u.rowHead("Server"),
 		u.rowEditor(fl(0), u.fields[0].hint, f(0)),
 		u.rowEditor(tok, "", &u.token),
@@ -321,5 +322,5 @@ func (u *ui) serverRows() []setRow {
 		u.rowEditor(fl(10), u.fields[10].hint, f(10)),
 		u.rowToggle("t:verify", &u.verifyFiles.Value, "Check installed files on every sync",
 			"re-downloads or re-unpacks whatever differs from the manager; slower, most of all with big Quake mods"),
-	}
+	)
 }

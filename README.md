@@ -229,6 +229,12 @@ files is used (else an existing user folder, else the gamedir). A folder is only
 Quake port configured the gamedir is synced as `quake/<file>`. Saves are not synced while a configured Quake
 port runs.
 
+**Saves that changed on two devices**: nothing is overwritten. **Saves and server** lists them first (and Play offers
+**Choose which to keep**), each with when either side was saved and two buttons. **Keep this device's** sends it to the
+server, which keeps its own as an older version; **Use the server's** brings that one here and keeps this device's
+beside it as `<name>.before-pull-<time>`. The files of a Quake II save slot are settled together, and none of them is
+synced until then. The browser page has the same under Settings, Saves.
+
 ## Updates
 
 On start the window checks the latest GitHub release of `kdmn2/fps-bridge`; if it is newer than

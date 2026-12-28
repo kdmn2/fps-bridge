@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
+	"io"
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -90,6 +92,34 @@ func fuzzDevice(t *testing.T) (*ctl.Controller, []string) {
 	// Ports to download: a new one, one for a port that is here already, and one whose file is gone.
 	program := []byte("#!/bin/sh\nexit 0\n#")
 	sum := fmt.Sprintf("%x", sha256.Sum256(program))
+	var mu sync.Mutex
+	onServer := map[string][]byte{}
+	for i := range 6 {
+		onServer[fmt.Sprintf("package/pkg_quake_%d/ironwail/s0.sav", i)] = []byte("server")
+		mk(filepath.Join(home, "quake", "mod"+strconv.Itoa(i), "s0.sav"), "here")
+	}
+	saves := func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		_, name, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/saves/v1/devices/"), "/files")
+		name = strings.TrimPrefix(name, "/")
+		if name == "" {
+			items := []any{}
+			for n, d := range onServer {
+				p := strings.SplitN(n, "/", 3)
+				items = append(items, map[string]any{"scope": p[0] + "/" + p[1], "path": p[2], "size": len(d), "sha256": fmt.Sprintf("%x", sha256.Sum256(d)), "modifiedAt": "2026-12-27T19:25:53Z", "version": 1})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"items": items})
+			return
+		}
+		name = strings.Replace(name, "%2F", "/", 1)
+		if r.Method == http.MethodPut {
+			onServer[name], _ = io.ReadAll(r.Body)
+			json.NewEncoder(w).Encode(map[string]any{"version": 1})
+			return
+		}
+		w.Write(onServer[name])
+	}
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/index.json" {
@@ -121,6 +151,11 @@ func fuzzDevice(t *testing.T) (*ctl.Controller, []string) {
 			json.NewEncoder(w).Encode(map[string]any{"rootReleaseId": "rel", "family": "quake", "layout": map[string]any{"model": "gamedir", "gamedir": "m"},
 				"iwad":      map[string]any{"gameId": "quake", "title": "Quake", "baseDir": "id1", "identFile": "pak0.pak", "trustedSha256": []string{sum}},
 				"loadOrder": []any{map[string]any{"fileId": "gone", "name": "m.zip", "size": 1, "sha256": sum}}})
+			return
+		}
+		// Every save here differs from the server's until it is settled.
+		if strings.HasPrefix(r.URL.Path, "/saves/v1/devices/") {
+			saves(w, r)
 			return
 		}
 		switch r.URL.Path {
@@ -281,6 +316,15 @@ func TestRandomPresses(t *testing.T) {
 			default:
 				note("reload")
 				u.reload()
+				if !u.c.Job().Running { // another device saved something
+					u.c.Update(func(n *config.Config) { // typing may have spoiled these
+						n.ServerURL, n.SavesToken, n.DeviceID, n.SaveSpace = good.ServerURL, good.SavesToken, good.DeviceID, good.SaveSpace
+						n.Settings("quake").BaseDir = good.For("quake").BaseDir
+					})
+					i := strconv.Itoa(rnd.Intn(6))
+					os.WriteFile(filepath.Join(os.Getenv("HOME"), "quake", "mod"+i, "s0.sav"), []byte(fmt.Sprint("here ", frame)), 0o644)
+					u.checkSaves()
+				}
 			}
 		}
 		router.Queue(evs...)
@@ -291,6 +335,9 @@ func TestRandomPresses(t *testing.T) {
 		seen[fmt.Sprintf("screen %d", u.screen)]++
 		if u.screen == screenGames {
 			seen[fmt.Sprintf("%s/%s tab %d", u.section, u.portLabel, u.tab)]++
+		}
+		if n := len(u.conflicts()); u.screen == screenServer && n > 0 {
+			seen["frames with saves to choose"]++
 		}
 		if q := u.asked.q; q != nil {
 			seen["frames with a question"]++
@@ -322,6 +369,15 @@ func TestRandomPresses(t *testing.T) {
 	seen["games started"] = started
 	if olds, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), "quake", "id1", "*.old*")); len(olds) > 0 {
 		seen["files replaced"] = len(olds)
+	}
+	if olds, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), "quake", "*", "s0.before-pull-*")); len(olds) > 0 {
+		seen["server saves taken"] = len(olds)
+	}
+	if frames >= 3000 && seen["frames with saves to choose"] == 0 {
+		t.Error("no saves were ever to choose")
+	}
+	if frames >= 10000 && seen["server saves taken"] == 0 {
+		t.Error("the server's version of a save was never chosen")
 	}
 	if frames >= 3000 && seen["questions"] == 0 {
 		t.Error("no sync ever asked anything")

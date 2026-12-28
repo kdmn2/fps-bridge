@@ -272,6 +272,8 @@ func (u *ui) savesState() string {
 		return "No server set"
 	case cfg.SavesToken == "":
 		return "Saves sync is off"
+	case u.onlyConflicts():
+		return "Saves to choose"
 	case u.savesPend != nil:
 		return "Saves to sync"
 	case u.savesChecked:

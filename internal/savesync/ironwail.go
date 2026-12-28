@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/fsutil"
@@ -101,10 +100,6 @@ func moveSaves(st *state.State, key, from, to string, shared bool, logf func(str
 		if !(hasB && (b.SHA256 == sha || b.ConflictSHA != "")) && (hasB || shared) {
 			continue
 		}
-		aside := func(path string) error {
-			ext := filepath.Ext(path)
-			return os.Rename(path, strings.TrimSuffix(path, ext)+".before-pull-"+time.Now().Format("20060102-150405")+ext)
-		}
 		fail := func(err error) { logf("Warning: %s", fmt.Sprintf("%s: %v", name, err)) }
 		cur, err := os.ReadFile(dst)
 		switch {
@@ -119,13 +114,13 @@ func moveSaves(st *state.State, key, from, to string, shared bool, logf func(str
 			}
 			if !at.ModTime().Before(info.ModTime()) { // the game's own is newer: it stays
 				if shared {
-					if err := aside(src); err != nil {
+					if err := setAside(src); err != nil {
 						fail(err)
 					}
 				}
 				continue
 			}
-			if err := aside(dst); err != nil {
+			if err := setAside(dst); err != nil {
 				fail(err)
 				continue
 			}

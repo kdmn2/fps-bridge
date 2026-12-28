@@ -155,6 +155,8 @@ type ui struct {
 	savesBtn       widget.Clickable
 	savesBannerBtn widget.Clickable
 	savesPend      *savesync.Pending
+	savesPendNew   bool      // savesPend was replaced since the last frame
+	savesPendAt    time.Time // the frame it was replaced in
 	savesRecheck   bool
 	syncing        bool // a library sync was started: refresh the lists when it ends
 	pullBtn        widget.Clickable
@@ -340,11 +342,17 @@ func (u *ui) checkSaves() {
 			}
 		}
 		pending <- func() {
+			had := len(u.conflicts())
+			u.savesPendNew = true
 			u.devHint, u.savesChecked = hint, ok && err == nil && p.None()
 			if !ok || err != nil || p.None() {
 				u.savesPend = nil
 			} else {
 				u.savesPend = &p
+			}
+			if u.screen == screenServer && had > 0 && len(u.conflicts()) != had && u.nav.cur.zone == zBody {
+				u.wantFocus(zBody, 0) // the rows moved: show where the focus is
+				u.setBody.Position = layout.Position{}
 			}
 		}
 		u.w.Invalidate()
@@ -366,13 +374,16 @@ func (u *ui) savesBanner(gtx layout.Context, running bool) layout.Dimensions {
 	if p.Conflicts > 0 {
 		parts = append(parts, fmt.Sprintf("%d changed on both sides", p.Conflicts))
 	}
-	msg := "Unsynced saves: " + strings.Join(parts, ", ") + "."
+	msg, button := "Unsynced saves: "+strings.Join(parts, ", ")+".", "Sync saves"
+	if u.onlyConflicts() {
+		msg, button = differs(len(p.Items))+" between this device and the server.", "Choose which to keep"
+	}
 	return layout.Inset{Bottom: u.dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Flexed(1, u.label(msg, green, 16)),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				u.rowZone(zBanner)
-				return u.zbutton(gtx, zBanner, 2, &u.savesBannerBtn, "Sync saves", true, !running)
+				return u.zbutton(gtx, zBanner, 2, &u.savesBannerBtn, button, true, !running)
 			}),
 		)
 	})
@@ -618,6 +629,9 @@ func (u *ui) draw(gtx layout.Context, size image.Point, pxPerDp float32) {
 }
 
 func (u *ui) handle(gtx layout.Context) {
+	if u.savesPendNew {
+		u.savesPendNew, u.savesPendAt = false, gtx.Now
+	}
 	u.syncEnded()
 	u.handleCrash(gtx)
 	u.handleSent(gtx)
@@ -656,6 +670,12 @@ func (u *ui) handle(gtx layout.Context) {
 		u.startSync()
 	}
 	for u.savesBannerBtn.Clicked(gtx) {
+		if u.onlyConflicts() {
+			u.open(screenServer)
+			u.setBody.Position = layout.Position{}
+			u.wantFocus(zBody, 0) // the first of them
+			continue
+		}
 		u.savesBtn.Click()
 	}
 	if u.savesRecheck && !u.c.Job().Running {
