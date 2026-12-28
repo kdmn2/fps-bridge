@@ -43,13 +43,13 @@ func TestCheckAndApply(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	if rel, err := check(context.Background(), srv.Client(), srv.URL, "v1.2.0"); err != nil || rel != nil {
+	if rel, err := check(context.Background(), srv.Client(), srv.URL+"/latest.json", srv.URL, "v1.2.0"); err != nil || rel != nil {
 		t.Fatalf("same version: %v %v", rel, err)
 	}
-	if rel, err := check(context.Background(), srv.Client(), srv.URL, "dev"); err != nil || rel != nil {
+	if rel, err := check(context.Background(), srv.Client(), srv.URL+"/latest.json", srv.URL, "dev"); err != nil || rel != nil {
 		t.Fatalf("dev build: %v %v", rel, err)
 	}
-	rel, err := check(context.Background(), srv.Client(), srv.URL, "v1.1.0")
+	rel, err := check(context.Background(), srv.Client(), srv.URL+"/latest.json", srv.URL, "v1.1.0")
 	if err != nil || rel == nil || rel.Tag != "v1.2.0" {
 		t.Fatalf("check: %v %v", rel, err)
 	}
@@ -87,11 +87,38 @@ func TestAppImageCopyUpdatesFromTheAppImageAsset(t *testing.T) {
 			AssetName, srv.URL+"/bin", 1, AppImageAssetName, srv.URL+"/img", 2)
 	}))
 	defer srv.Close()
-	rel, err := check(context.Background(), srv.Client(), srv.URL, "v1.0.0")
+	rel, err := check(context.Background(), srv.Client(), srv.URL+"/latest.json", srv.URL, "v1.0.0")
 	if err != nil || rel == nil || !strings.HasSuffix(rel.URL, "/img") {
 		t.Fatalf("got %+v %v", rel, err)
 	}
 	if p, err := target(); err != nil || p != img {
 		t.Fatalf("target = %q %v", p, err)
+	}
+}
+
+// latest.json is asked first; the API only when it is missing, and its limit is told in words.
+func TestCheckWithoutTheAPI(t *testing.T) {
+	file, asked := true, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/latest.json" && file:
+			fmt.Fprintf(w, `{"tag_name":"v2.0.0","assets":[{"name":%q,"browser_download_url":"http://x/y","size":1,"digest":"sha256:%064d"}]}`, AssetName, 1)
+		case r.URL.Path == "/latest.json":
+			http.NotFound(w, r)
+		default:
+			asked++
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.Header().Set("X-RateLimit-Reset", "1798500762")
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
+	defer srv.Close()
+	rel, err := check(context.Background(), srv.Client(), srv.URL+"/latest.json", srv.URL, "v1.0.0")
+	if err != nil || rel == nil || rel.Tag != "v2.0.0" || asked != 0 {
+		t.Fatalf("%+v %v, API asked %d times", rel, err, asked)
+	}
+	file = false
+	if _, err = check(context.Background(), srv.Client(), srv.URL+"/latest.json", srv.URL, "v1.0.0"); err == nil || !strings.Contains(err.Error(), "try again after") {
+		t.Fatalf("%v", err)
 	}
 }

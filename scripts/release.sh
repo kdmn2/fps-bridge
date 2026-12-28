@@ -16,5 +16,18 @@ git push origin "$tag"
 # still find their update. Drop them once every device runs fps-bridge.
 cp dist/fps-bridge-linux-amd64 dist/doom-bridge-linux-amd64
 cp dist/fps-bridge-x86_64.AppImage dist/doom-bridge-x86_64.AppImage
-gh release create "$tag" dist/fps-bridge-linux-amd64 dist/fps-bridge-x86_64.AppImage \
+# latest.json tells installed copies what is newest, without GitHub's API and its hourly limit.
+python3 - "$tag" fps-bridge-linux-amd64 fps-bridge-x86_64.AppImage > dist/latest.json <<'PY'
+import hashlib, json, os, sys
+tag = sys.argv[1]
+assets = []
+for name in sys.argv[2:]:
+    path = "dist/" + name
+    with open(path, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    assets.append({"name": name, "size": os.path.getsize(path), "digest": "sha256:" + digest,
+                   "browser_download_url": f"https://github.com/kdmn2/fps-bridge/releases/download/{tag}/{name}"})
+print(json.dumps({"tag_name": tag, "assets": assets}, indent=1))
+PY
+gh release create "$tag" dist/latest.json dist/fps-bridge-linux-amd64 dist/fps-bridge-x86_64.AppImage \
   dist/doom-bridge-linux-amd64 dist/doom-bridge-x86_64.AppImage --title "$tag" --generate-notes

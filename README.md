@@ -237,8 +237,9 @@ synced until then. The browser page has the same under Settings, Saves.
 
 ## Updates
 
-On start the window checks the latest GitHub release of `kdmn2/fps-bridge`; if it is newer than
-the running build it shows a banner with **Update** / **Later**. Update downloads the
+On start the window checks the latest GitHub release of `kdmn2/fps-bridge` (its `latest.json`, which does not count
+towards the GitHub API's hourly limit; else the API); if it is newer than the running build it shows a banner with
+**Update** / **Later**. **Saves and server** shows the version, how the last check went and a button to check again. Update downloads the
 `fps-bridge-linux-amd64` asset, verifies its SHA-256 against the release's digest, replaces the
 binary in place and restarts. A copy started from the AppImage (`fps-bridge-x86_64.AppImage`, attached
 to every release for double-click use) updates the AppImage file itself from the matching asset.

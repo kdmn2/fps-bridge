@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"fps-bridge/internal/fsutil"
 )
@@ -27,7 +28,11 @@ const (
 	AssetName = "fps-bridge-linux-amd64"
 	// AppImageAssetName is the release asset holding the same build as an AppImage.
 	AppImageAssetName = "fps-bridge-x86_64.AppImage"
-	apiURL            = "https://api.github.com/repos/kdmn2/fps-bridge/releases/latest"
+	// fileURL is latest.json of the latest release (written by scripts/release.sh). Unlike the API
+	// it does not count towards GitHub's limit of 60 requests an hour for everyone behind the same
+	// address, which other programs at home can use up.
+	fileURL = "https://github.com/kdmn2/fps-bridge/releases/latest/download/latest.json"
+	apiURL  = "https://api.github.com/repos/kdmn2/fps-bridge/releases/latest"
 )
 
 // appImagePath is the AppImage file this process was started from ("" when run as a plain binary).
@@ -85,10 +90,20 @@ type ghRelease struct {
 
 // Check returns the latest release if it is newer than current, or nil if not.
 func Check(ctx context.Context, current string) (*Release, error) {
-	return check(ctx, http.DefaultClient, apiURL, current)
+	return check(ctx, http.DefaultClient, fileURL, apiURL, current)
 }
 
-func check(ctx context.Context, hc *http.Client, url, current string) (*Release, error) {
+// check asks for latest.json, and the API when that fails (a release without one). Both have the
+// API's form.
+func check(ctx context.Context, hc *http.Client, file, api, current string) (*Release, error) {
+	rel, err := checkAt(ctx, hc, file, current)
+	if err == nil {
+		return rel, nil
+	}
+	return checkAt(ctx, hc, api, current)
+}
+
+func checkAt(ctx context.Context, hc *http.Client, url, current string) (*Release, error) {
 	if _, ok := parse(current); !ok {
 		return nil, nil // dev build
 	}
@@ -99,11 +114,15 @@ func check(ctx context.Context, hc *http.Client, url, current string) (*Release,
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, nil // no releases yet
+	if resp.StatusCode == http.StatusForbidden && resp.Header.Get("X-RateLimit-Remaining") == "0" {
+		msg := "GitHub answers no more requests from your connection for now"
+		if at, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+			msg += "; try again after " + time.Unix(at, 0).Format("15:04")
+		}
+		return nil, errors.New(msg)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("update check: %s", resp.Status)
+		return nil, fmt.Errorf("GitHub answered %s", resp.Status)
 	}
 	var r ghRelease
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&r); err != nil {

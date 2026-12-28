@@ -10,6 +10,7 @@ import (
 
 	"fps-bridge/internal/build"
 	"fps-bridge/internal/config"
+	"fps-bridge/internal/update"
 )
 
 // The forms of Source ports and Saves and server. Things found on this device are shown as found
@@ -293,6 +294,24 @@ func (u *ui) gameSet(g string) *gameSet {
 	return gs
 }
 
+// updateLine and updateButton are the bridge's own update on Saves and server.
+func (u *ui) updateLine() string {
+	switch {
+	case u.updBusy && u.upd != nil:
+		return fmt.Sprintf("Downloading %s… %s of %s", u.upd.Tag, fmtBytes(u.updDone), fmtBytes(u.upd.Size))
+	case u.updErr != "":
+		return u.updErr
+	}
+	return u.updState
+}
+
+func (u *ui) updateButton() string {
+	if u.upd != nil {
+		return "Update to " + u.upd.Tag
+	}
+	return "Look for a newer version"
+}
+
 // serverRows is the Saves and server page.
 func (u *ui) serverRows() []setRow {
 	f := func(i int) *widget.Editor { return &u.fields[i].editor }
@@ -317,6 +336,15 @@ func (u *ui) serverRows() []setRow {
 			"off: every device shares one save space, so the next device continues where you left off"),
 		u.rowEditor("Copy another device's saves here (its name, as on the server's Saves page)", "", &u.pullFrom),
 		u.rowButton("b:pull", "Copy its saves now", func() { u.pullBtn.Click() }),
+		u.rowHead("FPS Bridge "+update.Version),
+		u.rowLabel(u.updateLine(), muted, 15),
+		u.rowButton("b:update", u.updateButton(), func() {
+			if u.upd != nil {
+				u.updBtn.Click()
+				return
+			}
+			u.checkUpdate()
+		}),
 		u.rowHead("This device"),
 		u.rowEditor(fl(3), "", f(3)),
 		u.rowEditor(fl(10), u.fields[10].hint, f(10)),

@@ -139,6 +139,7 @@ type ui struct {
 	updBusy  bool
 	updDone  int64
 	updErr   string
+	updState string // what the last check for one found, in words
 	updBtn   widget.Clickable
 	laterBtn widget.Clickable
 
@@ -309,17 +310,31 @@ func Run(c *ctl.Controller) {
 
 // checkUpdate looks for a newer release in the background and offers it on the main screen.
 func (u *ui) checkUpdate() {
+	if u.updState == updChecking || u.updBusy {
+		return
+	}
+	u.updState = updChecking
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		rel, err := update.Check(ctx, update.Version)
-		if err != nil || rel == nil {
-			return // offline or no release: stay quiet
+		pending <- func() {
+			switch {
+			case err != nil: // told on Saves and server only: a handheld is often offline
+				u.updState = "Could not look for a newer version: " + err.Error()
+			case rel != nil:
+				u.upd, u.updErr, u.updState = rel, "", rel.Tag+" is available"
+			case update.Version == "dev":
+				u.updState = "This build does not look for updates"
+			default:
+				u.updState = "This is the newest version"
+			}
 		}
-		pending <- func() { u.upd = rel }
 		u.w.Invalidate()
 	}()
 }
+
+const updChecking = "Looking for a newer version…"
 
 // checkSaves compares the saves with the server in the background and shows a banner when they differ.
 func (u *ui) checkSaves() {
