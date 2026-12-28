@@ -49,7 +49,7 @@ func FlatpakRoots(home string) []string {
 	return []string{"/var/lib/flatpak/app", filepath.Join(home, ".local/share/flatpak/app")}
 }
 
-var homeRoots = []string{"Apps", "Applications", "Games", "Documents/games", "Downloads", ".local/bin"}
+var homeRoots = []string{fsutil.PortsFolder, "Apps", "Applications", "Games", "Documents/games", "Downloads", ".local/bin"}
 
 const maxDepth = 3
 
@@ -122,6 +122,9 @@ func (s *Spec) portName(p string) string {
 	}
 	return ""
 }
+
+// KnownPort is the name of the game's port that a program called name is, "" for none.
+func (s *Spec) KnownPort(name string) string { return s.portName(name) }
 
 // PortFromPath makes a Quake port of a program chosen by hand (see Spec.PortFromPath).
 func PortFromPath(p string) Port { return Quake1.PortFromPath(p) }

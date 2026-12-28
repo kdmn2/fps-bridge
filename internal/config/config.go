@@ -156,6 +156,7 @@ func (c Config) Clone() Config {
 		c.Games = g
 	}
 	c.Quake.Ports = append([]quake.Port(nil), c.Quake.Ports...)
+	c.Ports = append([]Port(nil), c.Ports...)
 	c.HiddenGames = append([]string(nil), c.HiddenGames...)
 	return c
 }

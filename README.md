@@ -264,6 +264,19 @@ Put the token and this device's name in Settings, then use **Sync saves** or `fp
   files are kept as `<name>.before-pull-<time>`.
 - Close the game before syncing; the bridge does not check whether a port is running.
 
+## Ports to download
+
+A game's page under **Source ports** lists the ports built by Compilation Center
+([kdmn2/myappimages](https://github.com/kdmn2/myappimages), its `index.json`) that the bridge can start. **Get** puts
+one into `~/Applications/fps-bridge` under a name that stays the same and makes the bridge use it; a program of the
+same port found elsewhere stays where it is, and its settings (gyro, being the chosen port) go with the port. **Update**
+appears when a newer build is there, also when the version is the same but the file is not. Nothing is updated by itself.
+
+An update downloads only what changed: the build's `.zsync` file says which blocks are already in the old version or in
+the other downloaded ports. The result must match the list's SHA-256 before it takes the old one's place.
+
+Without the window: `fps-bridge ports`, `fps-bridge ports get ironwail yquake2`, `fps-bridge ports update`.
+
 ## Source ports and couch-doom launchers
 
 fps-bridge no longer uses DoomRunnerPlus. It keeps its own presets file,

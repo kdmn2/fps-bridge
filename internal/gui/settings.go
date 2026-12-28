@@ -123,12 +123,15 @@ func (u *ui) sectionState(id string) string {
 			return "no port"
 		}
 	}
+	if u.portUpdates(id) > 0 {
+		return "newer port available"
+	}
 	return "ready"
 }
 
 func (u *ui) stateColor(id string) color.NRGBA {
 	switch u.sectionState(id) {
-	case "ready":
+	case "ready", "newer port available":
 		return green
 	case "hidden":
 		return muted
@@ -201,6 +204,7 @@ func (u *ui) doomRows() []setRow {
 	} else {
 		rows = append(rows, u.rowEditor(fl(1), u.fields[1].hint, f(1)))
 	}
+	rows = append(rows, u.offerRows(config.GameDoom)...)
 	rows = append(rows,
 		u.rowButton("b:findports", "Find source ports on this device", u.findPorts),
 		u.rowEditor(fl(2), u.fields[2].hint, f(2)),
@@ -245,6 +249,7 @@ func (u *ui) buildRows() []setRow {
 		}
 		rows = append(rows, u.rowChoice("p:build:"+label, gs.port == label, "Prefer "+label, sub+" (for the games it runs)", func() { gs.port = label }))
 	}
+	rows = append(rows, u.offerRows(g)...)
 	rows = append(rows,
 		u.rowButton("b:scan:build", "Find Build ports on this device", func() {
 			added, err := u.c.ScanBuildPorts()

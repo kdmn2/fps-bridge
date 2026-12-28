@@ -77,3 +77,12 @@ caller, for every game the bridge starts. `gyro.json` in the data folder is the 
 every running game. The window is replaced by `play` while a game runs, so it never sees the DualSense. New ports go into
 `gyro.ports` only after their log on a device shows the sensor. Doom is not covered while couch-doom starts it (the user
 means to drop couch-doom): Woof, Nugget Doom, Helion and Nightdive's DOOM + DOOM II have gyro code.
+
+## Downloading ports (`internal/portget`, `internal/ctl/getports.go`, `internal/gui/getports.go`)
+
+The list is `index.json` of `kdmn2/myappimages` (schema 1; the user's Compilation Center writes it). A build is offered when
+its file name without `-<version>-x86_64.AppImage` is a port the bridge knows (`quake.Spec.KnownPort`, `runner.KnownPort`),
+so a new app there needs no change here; others (yquake2remaster, PCExhumed, SurrealEngine) are not listed. A release keeps only
+its newest files, and the raw list may be 5 minutes old: a 404 or a wrong SHA-256 means "look again" (`ErrReplaced`).
+zsync is done in Go: GitHub's file server answers several ranges in one request with 501, so each part is its own request.
+`ports.json` in the data folder remembers version and SHA-256 of what was downloaded.

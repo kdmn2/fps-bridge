@@ -43,7 +43,7 @@ func main() {
 	mod := flag.String("mod", "", "with --game <quake|quake2|halflife> play: the installed mod to start (gamedir or package id)")
 	portID := flag.String("port", "", "with --game <quake|quake2|halflife> play: the port to use (name, Flatpak id or program)")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: fps-bridge [flags] [web|sync|saves|play]\n\n  (no command)  open the window (use this in Game Mode)\n  web           serve the same screen as a local web page for a desktop browser\n  sync          headless: sync the collections chosen last time\n  saves         headless: sync saved games and port config with the server\n  saves pull <device>   copy another device's saves here\n  play          headless: sync saves, run couch-doom, sync saves again\n  --game quake sync         sync the Quake collections chosen last time\n  --game quake saves        sync only Quake saves (plain saves syncs both games)\n  --game quake play [--mod <gamedir|package id>] [--port <port>]\n                            sync Quake saves, run the port on the mod (without --mod:\n                            couch-quake if found, else the port), sync saves again\n  --game quake2|halflife sync|saves|play   the same for Quake II and Half-Life\n                            (Half-Life through Steam or Xash3D FWGS)\n  --game build sync|saves|play [--mod <package>] [--map <map>] [--port <port>]\n                            Duke Nukem 3D, Blood, Shadow Warrior, Redneck Rampage...\n                            (the best port for the package's game: EDuke32, Raze, NBlood...)\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: fps-bridge [flags] [web|sync|saves|play|ports]\n\n  (no command)  open the window (use this in Game Mode)\n  web           serve the same screen as a local web page for a desktop browser\n  sync          headless: sync the collections chosen last time\n  saves         headless: sync saved games and port config with the server\n  saves pull <device>   copy another device's saves here\n  play          headless: sync saves, run couch-doom, sync saves again\n  --game quake sync         sync the Quake collections chosen last time\n  --game quake saves        sync only Quake saves (plain saves syncs both games)\n  --game quake play [--mod <gamedir|package id>] [--port <port>]\n                            sync Quake saves, run the port on the mod (without --mod:\n                            couch-quake if found, else the port), sync saves again\n  --game quake2|halflife sync|saves|play   the same for Quake II and Half-Life\n                            (Half-Life through Steam or Xash3D FWGS)\n  --game build sync|saves|play [--mod <package>] [--map <map>] [--port <port>]\n                            Duke Nukem 3D, Blood, Shadow Warrior, Redneck Rampage...\n                            (the best port for the package's game: EDuke32, Raze, NBlood...)\n  ports                    list the source ports that can be downloaded\n  ports get <name>...      download them, or bring them up to date\n  ports update             bring every downloaded port up to date\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -79,6 +79,9 @@ func main() {
 	}
 	if flag.Arg(0) == "saves" {
 		os.Exit(headlessSaves(cfg, flag.Arg(1), flag.Arg(2), savesGame))
+	}
+	if flag.Arg(0) == "ports" {
+		os.Exit(ports(ctl.New(*cfgPath, cfg), flag.Args()[1:]))
 	}
 	if flag.Arg(0) == "play" && *game == config.GameBuild && flag.NArg() <= 2 {
 		m := *mod

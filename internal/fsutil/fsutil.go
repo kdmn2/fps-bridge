@@ -43,6 +43,10 @@ func SafeName(name string) string {
 	return name
 }
 
+// PortsFolder is where the bridge puts the source ports it downloads, below the home folder.
+// Searches for ports look there first.
+const PortsFolder = "Applications/fps-bridge"
+
 // Home returns the user's home directory, or "." if unknown.
 func Home() string {
 	if h, err := os.UserHomeDir(); err == nil {

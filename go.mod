@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	gioui.org v0.10.3
+	golang.org/x/crypto v0.61.0
 	golang.org/x/image v0.49.0
 	golang.org/x/sys v0.51.0
 )

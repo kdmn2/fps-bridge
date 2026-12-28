@@ -3,6 +3,7 @@
 package gui
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -30,6 +31,7 @@ import (
 	"fps-bridge/internal/ctl"
 	"fps-bridge/internal/gamepad"
 	"fps-bridge/internal/playlog"
+	"fps-bridge/internal/portget"
 	"fps-bridge/internal/portset"
 	"fps-bridge/internal/quake"
 	"fps-bridge/internal/state"
@@ -53,6 +55,7 @@ func fuzzDevice(t *testing.T) (*ctl.Controller, []string) {
 		return path
 	}
 	var programs []string
+	builds := 0
 	port := func(name, file string) quake.Port {
 		p := mk(filepath.Join(bin, file), "#!/bin/sh\nexit 0\n")
 		programs = append(programs, p)
@@ -83,7 +86,30 @@ func fuzzDevice(t *testing.T) (*ctl.Controller, []string) {
 	if err := st.Save(); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// Ports to download: a new one, one for a port that is here already, and one whose file is gone.
+	program := []byte("#!/bin/sh\nexit 0\n#")
+	sum := fmt.Sprintf("%x", sha256.Sum256(program))
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/index.json" {
+			builds++
+			var apps []any
+			for _, n := range []string{"ironwail", "quakespasm", "yquake2", "NBlood", "Nugget-Doom", "Helion"} {
+				s := sum
+				if builds%3 == 0 { // built again
+					s = strings.Repeat("0", 64)
+				}
+				v := "r" + strconv.Itoa(builds/3)
+				apps = append(apps, map[string]any{"id": n, "version": v, "published": "2026-12-27T19:25:53Z", "files": []any{map[string]any{
+					"name": n + "-" + v + "-x86_64.AppImage", "kind": "appimage", "size": len(program), "sha256": s, "url": srv.URL + "/files/" + n}}})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"schema": 1, "apps": apps})
+			return
+		}
+		if n, ok := strings.CutPrefix(r.URL.Path, "/files/"); ok && n != "Helion" {
+			w.Write(program)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/collections":
@@ -94,7 +120,9 @@ func fuzzDevice(t *testing.T) (*ctl.Controller, []string) {
 			http.NotFound(w, r)
 		}
 	}))
-	t.Cleanup(srv.Close)
+	wasIndex, wasFiles := portget.IndexURL, portget.FilesAt
+	portget.IndexURL, portget.FilesAt = srv.URL+"/index.json", srv.URL+"/files/"
+	t.Cleanup(func() { srv.Close(); portget.IndexURL, portget.FilesAt = wasIndex, wasFiles })
 	cfg := &config.Config{ServerURL: srv.URL, Token: "tok", SavesToken: "tok", LibraryDir: filepath.Join(home, "library")}
 	mk(filepath.Join(home, "quake", "id1", "pak0.pak"), "x")
 	mk(filepath.Join(home, "quake2", "baseq2", "pak0.pak"), "x")
@@ -208,6 +236,10 @@ func TestRandomPresses(t *testing.T) {
 					os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755)
 				}
 				note("port %s", filepath.Base(p))
+			case k < 98 && rnd.Intn(2) == 0:
+				note("look for ports")
+				u.offersAt = time.Time{}
+				u.lookForPorts()
 			case k < 98:
 				u.gyroHere = !u.gyroHere
 				note("gyro %v", u.gyroHere)
@@ -231,6 +263,18 @@ func TestRandomPresses(t *testing.T) {
 		}
 		if u.binding != nil {
 			seen["choosing a key"]++
+		}
+	}
+	for i := 0; (len(u.getting) > 0 || u.offersBusy) && i < 500; i++ { // downloads end before their folder goes
+		select {
+		case fn := <-pending:
+			fn()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	for _, o := range u.offers {
+		if o.Now {
+			seen["ports downloaded"]++
 		}
 	}
 	u.c.Cancel()

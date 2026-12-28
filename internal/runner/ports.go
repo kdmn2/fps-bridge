@@ -65,7 +65,7 @@ func programExtOK(path string) bool {
 type FoundPort struct{ Name, Family, Path, ConfigDir string }
 
 // scan roots under $HOME (searched a few levels deep) and plain PATH directories.
-var homeRoots = []string{"Apps", "Applications", "Games", "Documents/games", "Downloads", ".local/bin", ".local/share/applications"}
+var homeRoots = []string{fsutil.PortsFolder, "Apps", "Applications", "Games", "Documents/games", "Downloads", ".local/bin", ".local/share/applications"}
 
 const maxDepth = 3
 
@@ -100,6 +100,16 @@ func ScanPorts(home string, pathDirs []string) []FoundPort {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// KnownPort is the Doom port that a program called name is; ok is false for none.
+func KnownPort(home, name string) (p FoundPort, ok bool) {
+	for _, kp := range knownPorts {
+		if kp.File.MatchString(strings.ToLower(name)) {
+			return FoundPort{Name: kp.Name, Family: kp.Family, ConfigDir: filepath.Join(home, kp.Dir)}, true
+		}
+	}
+	return FoundPort{}, false
 }
 
 // Families are DoomRunner's engine families, which decide the command-line flags used.

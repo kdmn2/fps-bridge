@@ -291,6 +291,11 @@ func (u *ui) missingPorts(g string) string {
 			here[config.Slug(p.Name)] = true
 		}
 	}
+	for _, o := range u.offers {
+		if o.Game == g {
+			here[config.Slug(o.Port)] = true // it has a row of its own
+		}
+	}
 	var out []string
 	for _, n := range quake.SpecFor(g).PortNames() {
 		if !here[config.Slug(n)] {
@@ -370,6 +375,7 @@ func (u *ui) gameDirRows(g string) []setRow {
 		}
 		rows = append(rows, r)
 	}
+	rows = append(rows, u.offerRows(g)...)
 	if missing := u.missingPorts(g); missing != "" {
 		rows = append(rows, setRow{w: func(gtx layout.Context, _ int) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X

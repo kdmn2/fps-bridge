@@ -3,6 +3,7 @@ package gui
 import (
 	"fmt"
 	"image"
+	"strings"
 
 	"gioui.org/font"
 	"gioui.org/io/key"
@@ -63,6 +64,7 @@ func (u *ui) open(s screen) {
 		u.loadSettings()
 		u.loadGameSets()
 		u.openGames(p, back)
+		u.lookForPorts()
 	case screenServer:
 		u.loadSettings()
 		u.loadGameSets()
@@ -337,6 +339,8 @@ func (u *ui) bottomLine() layout.Widget {
 		return line(job.Summary, style{color: green})
 	case job.Finished:
 		return line(fmt.Sprintf("Done: %d synced, %d skipped.", job.Synced, job.Skipped), style{color: green})
+	case len(u.updatable()) > 0:
+		return line("Newer source ports: "+strings.Join(u.updatable(), ", ")+". Get them under Source ports.", style{color: green})
 	}
 	return line("", style{})
 }

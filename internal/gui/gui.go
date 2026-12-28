@@ -102,6 +102,15 @@ type ui struct {
 	changedSettings bool   // since the settings were opened
 	savesChecked    bool   // the saves were compared with the server and match
 
+	// ports to download (getports.go)
+	offers     []ctl.PortOffer
+	offersAt   time.Time
+	offersErr  string
+	offersBusy bool
+	getting    []ctl.PortOffer // the first is being downloaded, the others wait
+	getDone    int64
+	getTotal   int64
+
 	setSecList widget.List
 	setBody    widget.List
 
@@ -251,6 +260,7 @@ func Run(c *ctl.Controller) {
 			}
 		}()
 		u.checkUpdate()
+		u.lookForPorts()
 		go func() {
 			if gyro.Available() {
 				pending <- func() { u.gyroHere = true }
@@ -679,7 +689,7 @@ func (u *ui) handle(gtx layout.Context) {
 
 // glance is what a press handled while the window is drawn can change elsewhere in it.
 func (u *ui) glance() string {
-	return fmt.Sprint(u.screen, u.filter, u.section, u.portLabel, u.tab, u.binding != nil, u.changed != nil, u.edits, u.dropAsked, u.setStatus, u.msg, u.notice)
+	return fmt.Sprint(u.screen, u.filter, u.section, u.portLabel, u.tab, u.binding != nil, u.changed != nil, u.edits, u.dropAsked, u.setStatus, u.msg, u.notice, len(u.getting))
 }
 
 // button is a button that the controller reaches in layout order (screens without zones).
