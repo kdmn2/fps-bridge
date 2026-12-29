@@ -331,18 +331,59 @@ func RunningPort(cfg config.Config) string {
 	return ""
 }
 
-// StartSaves syncs saves and config files with the server in the background. With pullFrom set
-// it copies that other device's files here instead. It shares the job log with Start.
-func (c *Controller) StartSaves(pullFrom string) error { return c.startSaves(pullFrom, nil) }
+// StartSaves syncs saves and backs up the settings files in the background. With pullFrom set
+// it copies that other device's saves here instead. It shares the job log with Start.
+func (c *Controller) StartSaves(pullFrom string) error {
+	if pullFrom == "" {
+		return c.startSaves(savesync.Sync, savesSummary)
+	}
+	return c.startSaves(func(ctx context.Context, d savesync.Deps) (*savesync.Result, error) {
+		return savesync.Pull(ctx, d, pullFrom, false)
+	}, func(r *savesync.Result) string { return copySummary("saves", pullFrom, r) })
+}
+
+// CopySettings copies the settings files of the device from here, or with "" brings back this
+// device's own from its backup.
+func (c *Controller) CopySettings(from string) error {
+	name := from
+	if from == "" {
+		from, name = c.Config().DeviceID, "the backup"
+	}
+	return c.startSaves(func(ctx context.Context, d savesync.Deps) (*savesync.Result, error) {
+		return savesync.Pull(ctx, d, from, true)
+	}, func(r *savesync.Result) string { return copySummary("settings", name, r) })
+}
+
+// copySummary is the status line after copying what ("saves", "settings") from a device.
+func copySummary(what, from string, r *savesync.Result) string {
+	switch {
+	case r.Downloaded > 0:
+		s := fmt.Sprintf("Copied %d files of %s from %s; yours are kept beside them.", r.Downloaded, what, from)
+		if r.Downloaded == 1 {
+			s = fmt.Sprintf("Copied 1 file of %s from %s; yours is kept beside it.", what, from)
+		}
+		return s
+	case len(r.Warnings) > 0:
+		return "Nothing was copied (see the log)."
+	case r.Unchanged > 0:
+		return fmt.Sprintf("The %s from %s are the same as here.", what, from)
+	}
+	return fmt.Sprintf("Found no %s from %s for the maps and ports on this device.", what, from)
+}
 
 // SettleSave settles a save that changed on both sides (savesync.Conflict.ID) and syncs: with
 // useServer the server's version comes here, else this device's goes to the server.
 func (c *Controller) SettleSave(id string, useServer bool) error {
-	return c.startSaves("", func(ctx context.Context, d savesync.Deps) error { return savesync.Settle(ctx, d, id, useServer) })
+	return c.startSaves(func(ctx context.Context, d savesync.Deps) (*savesync.Result, error) {
+		if err := savesync.Settle(ctx, d, id, useServer); err != nil {
+			return nil, fmt.Errorf("the save was not settled: %w", err)
+		}
+		return savesync.Sync(ctx, d)
+	}, savesSummary)
 }
 
-// startSaves runs first (nil: nothing), then the sync or the pull.
-func (c *Controller) startSaves(pullFrom string, first func(context.Context, savesync.Deps) error) error {
+// startSaves runs a job on the saves in the background and stores the state after it.
+func (c *Controller) startSaves(run func(context.Context, savesync.Deps) (*savesync.Result, error), summary func(*savesync.Result) string) error {
 	c.mu.Lock()
 	if c.job.Running {
 		c.mu.Unlock()
@@ -374,18 +415,7 @@ func (c *Controller) startSaves(pullFrom string, first func(context.Context, sav
 			Cfg: &cfg, API: bmm.NewSaves(cfg.ServerURL, cfg.SavesToken), State: st,
 			Log: func(m string) { c.mutate(func(j *Job) { j.Log = append(j.Log, m) }) },
 		}
-		var res *savesync.Result
-		var err error
-		if first != nil {
-			err = first(ctx, deps)
-		}
-		if err != nil {
-			err = fmt.Errorf("the save was not settled: %w", err)
-		} else if pullFrom != "" {
-			res, err = savesync.Pull(ctx, deps, pullFrom)
-		} else {
-			res, err = savesync.Sync(ctx, deps)
-		}
+		res, err := run(ctx, deps)
 		if err == nil {
 			err = st.Save()
 		}
@@ -398,9 +428,7 @@ func (c *Controller) startSaves(pullFrom string, first func(context.Context, sav
 				}
 				j.Log = append(j.Log, fmt.Sprintf("Saves: %d uploaded, %d downloaded, %d conflict(s), %d unchanged",
 					res.Uploaded, res.Downloaded, res.Conflicts, res.Unchanged))
-				if pullFrom == "" {
-					j.Summary = savesSummary(res)
-				}
+				j.Summary = summary(res)
 			}
 			if err != nil {
 				j.Error = err.Error()
@@ -434,6 +462,8 @@ func savesSummary(r *savesync.Result) string {
 		return "Saves: " + strings.Join(parts, ", ") + "."
 	case len(r.Warnings) > 0:
 		return "Saves: not everything could be synced (see the log)."
+	case r.Settings > 0:
+		return fmt.Sprintf("Saves: nothing new, %s of saves and %d of settings here already on the server.", files(r.Local), r.Settings)
 	case r.Local == 0:
 		return "Saves: no save files found on this device."
 	}

@@ -1,7 +1,7 @@
 // Package portset keeps the settings a player wants in every mod of a source port. Quake's family
 // of ports has one config per mod folder, so without help each new mod starts with the defaults.
-// The bridge takes the settings of the config last changed, keeps them (they sync with the saves,
-// as defaults.cfg in the port's engine scope), and has the port run them at every start after the
+// The bridge takes the settings of the config last changed, keeps them (backed up with this device's
+// settings, as defaults.cfg in the port's engine scope), and has the port run them at every start after the
 // mod's own config. What belongs to one screen or machine (resolution, scaling, sound device) is
 // left out, so the same settings suit a laptop and a handheld.
 package portset
@@ -39,43 +39,6 @@ type source struct {
 	mod   time.Time
 }
 
-// configName is the config file a port writes into its folder for a mod.
-func configName(p quake.Port) string {
-	switch config.Slug(p.Name) {
-	case "ironwail":
-		return "ironwail.cfg"
-	case "vkquake":
-		return "vkQuake.cfg"
-	case "q2pro":
-		return "q2config.cfg"
-	case "kmquake2":
-		return "kmq2config.cfg"
-	}
-	return "config.cfg"
-}
-
-// folders are where p may keep its config for the game folder gd (named gamedir).
-func folders(p quake.Port, game, home, gd, gamedir string) []string {
-	switch {
-	case p.IsIronwail():
-		return append(quake.IronwailUserDirs(home, gamedir), gd)
-	case p.IsVkQuake2():
-		conf := os.Getenv("XDG_CONFIG_HOME")
-		if conf == "" {
-			conf = filepath.Join(home, ".config")
-		}
-		return []string{filepath.Join(conf, "vkQuake2"), gd}
-	case game == config.GameQuake2 && p.Flatpak != "":
-		app := filepath.Join(home, ".var", "app", p.Flatpak)
-		return []string{filepath.Join(app, ".yq2", gamedir), filepath.Join(app, "data", "YamagiQ2", gamedir)}
-	case config.Slug(p.Name) == "yamagi-quake-ii":
-		return []string{filepath.Join(savesync.YamagiHome(home), gamedir)}
-	case config.Slug(p.Name) == "q2pro":
-		return []string{filepath.Join(home, ".q2pro", gamedir), gd}
-	}
-	return []string{gd}
-}
-
 // newest finds the config p changed last, among the base game and the installed mods.
 func newest(cfg *config.Config, st *state.State, game string, p quake.Port, home string) (source, error) {
 	base := cfg.For(game).BaseDir
@@ -85,8 +48,8 @@ func newest(cfg *config.Config, st *state.State, game string, p quake.Port, home
 	}
 	var best source
 	look := func(gamedir, title string) {
-		for _, d := range folders(p, game, home, filepath.Join(base, gamedir), gamedir) {
-			f := filepath.Join(d, configName(p))
+		for _, d := range savesync.ConfigFolders(p, game, home, filepath.Join(base, gamedir), gamedir) {
+			f := filepath.Join(d, savesync.ConfigName(p))
 			if st, err := os.Stat(f); err == nil && st.Mode().IsRegular() && st.ModTime().After(best.mod) {
 				best = source{f, title, st.ModTime()}
 			}
@@ -120,12 +83,8 @@ func Apply(p quake.Port, modDir string) error {
 
 var (
 	bindLine = regexp.MustCompile(`^(bind|in_bind|bindlist)\s+\S+(\s+\S.*)?$|^unbindall$|^\+(mlook|klook|strafe)$`)
-	setLine  = regexp.MustCompile(`^(?:seta?\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s+("[^"]*"|[^\s";]+)\s*$`)
+	setLine  = savesync.SetLine
 
-	// perDevice are settings of one screen or machine.
-	perDevice = regexp.MustCompile(`(?i)^(vid_|r_mode|r_custom|gl_mode|gl_custom|vk_mode|vk_device|vk_custom|vk_fullscreen|gl_driver|sw_mode|sw_custom|` +
-		`r_fullscreen|fullscreen|width$|height$|renderer$|window|al_|s_openal|s_driver|s_sdldriver|snd_device|sound_device|s_device|` +
-		`cl_maxfps|vk_msaa|gl_msaa|r_msaa|r_vsync|vk_vsync|gl_swapinterval|gamma_control|joy_device|in_joystickindex|gyro_calibration|host_maxfps)|scale|resolution|display`)
 	// notSettings are the game's state, or commands that look like a setting.
 	notSettings = regexp.MustCompile(`(?i)^(game|gamedir|basedir|cddir|datadir|map|gamemap|skill|coop|deathmatch|maxclients|maxplayers|timelimit|fraglimit|hostname|` +
 		`password|rcon.*|spectator.*|alias|exec|quit|connect|wait|echo|say.*|save|load|killserver|_cl_.*|.*password.*|developer|cheats|sv_cheats|nextserver|paused|` +
@@ -146,7 +105,7 @@ func Filter(text string) []string {
 			continue
 		}
 		m := setLine.FindStringSubmatch(l)
-		if m == nil || perDevice.MatchString(m[1]) || notSettings.MatchString(m[1]) {
+		if m == nil || savesync.PerDevice.MatchString(m[1]) || notSettings.MatchString(m[1]) {
 			continue
 		}
 		out = append(out, l)

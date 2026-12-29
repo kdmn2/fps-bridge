@@ -143,11 +143,20 @@ func setAside(path string) error {
 // the next Sync uploads them, and the server keeps its version as an older one. The caller syncs
 // right after and stores the state.
 func Settle(ctx context.Context, d Deps, id string, useServer bool) error {
-	d.adoptSpace()
-	ts := targets(d.Cfg, d.State, d.Game)
-	local, remote, keys, err := bothSides(ctx, d, ts)
+	saves, configs := d.adopt()
+	for _, p := range []pass{saves, configs} {
+		if found, err := d.settle(ctx, p, id, useServer); found || err != nil {
+			return err
+		}
+	}
+	return errors.New("that save is no longer on both sides")
+}
+
+// settle does it in one half of the sync; found is false when id is not on both sides there.
+func (d Deps) settle(ctx context.Context, p pass, id string, useServer bool) (found bool, err error) {
+	local, remote, keys, err := bothSides(ctx, d, p)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var mine []string
 	slot, both := false, false
@@ -161,10 +170,10 @@ func Settle(ctx context.Context, d Deps, id string, useServer bool) error {
 		}
 	}
 	if !both {
-		return errors.New("that save is no longer on both sides")
+		return false, nil
 	}
 	dropCopy := func(k string) {
-		if f := d.State.Saves[k].ConflictFile; f != "" && strings.Contains(filepath.Base(f), ".conflict-") {
+		if f := p.bases[k].ConflictFile; f != "" && strings.Contains(filepath.Base(f), ".conflict-") {
 			os.Remove(f) // the server has it
 		}
 	}
@@ -173,10 +182,10 @@ func Settle(ctx context.Context, d Deps, id string, useServer bool) error {
 			l, hasL := local[k]
 			if r, hasR := remote[k]; hasL && hasR && l.sha != r.SHA256 {
 				dropCopy(k)
-				d.State.Saves[k] = state.SaveBase{Version: r.Version, SHA256: r.SHA256}
+				p.bases[k] = state.SaveBase{Version: r.Version, SHA256: r.SHA256}
 			}
 		}
-		return nil
+		return true, nil
 	}
 	data := map[string][]byte{} // all of it first, so a slot never ends up half replaced
 	for _, k := range mine {
@@ -184,12 +193,12 @@ func Settle(ctx context.Context, d Deps, id string, useServer bool) error {
 		if l, hasL := local[k]; !hasR || hasL && l.sha == r.SHA256 {
 			continue
 		}
-		b, err := d.API.Get(ctx, d.space(), r.Scope, r.Path)
+		b, err := d.API.Get(ctx, p.space, r.Scope, r.Path)
 		if err != nil {
-			return fmt.Errorf("%s: %w", r.Path, err)
+			return true, fmt.Errorf("%s: %w", r.Path, err)
 		}
 		if hashBytes(b) != r.SHA256 {
-			return fmt.Errorf("%s: the download did not match", r.Path)
+			return true, fmt.Errorf("%s: the download did not match", r.Path)
 		}
 		data[k] = b
 	}
@@ -199,19 +208,19 @@ func Settle(ctx context.Context, d Deps, id string, useServer bool) error {
 		b, changed := data[k]
 		if hasL && (changed || slot && !hasR) { // a slot's other files belong to the version that goes
 			if err := setAside(l.abs); err != nil {
-				return err
+				return true, err
 			}
 		}
 		if !changed {
 			continue
 		}
 		mod, _ := time.Parse(time.RFC3339, r.ModifiedAt)
-		if err := writeLocal(resolve(ts, r.Scope, r.Path), b, mod); err != nil {
-			return err
+		if err := writeLocal(resolve(p.ts, r.Scope, r.Path), b, mod); err != nil {
+			return true, err
 		}
 		dropCopy(k)
-		d.State.Saves[k] = state.SaveBase{Version: r.Version, SHA256: r.SHA256}
+		p.bases[k] = state.SaveBase{Version: r.Version, SHA256: r.SHA256}
 		d.logf("Took the server's %s", r.Path)
 	}
-	return nil
+	return true, nil
 }

@@ -43,7 +43,7 @@ func main() {
 	mod := flag.String("mod", "", "with --game <quake|quake2|halflife> play: the installed mod to start (gamedir or package id)")
 	portID := flag.String("port", "", "with --game <quake|quake2|halflife> play: the port to use (name, Flatpak id or program)")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: fps-bridge [flags] [web|sync|saves|play|ports]\n\n  (no command)  open the window (use this in Game Mode)\n  web           serve the same screen as a local web page for a desktop browser\n  sync          headless: sync the collections chosen last time\n  saves         headless: sync saved games and port config with the server\n  saves pull <device>   copy another device's saves here\n  play          headless: sync saves, run couch-doom, sync saves again\n  --game quake sync         sync the Quake collections chosen last time\n  --game quake saves        sync only Quake saves (plain saves syncs both games)\n  --game quake play [--mod <gamedir|package id>] [--port <port>]\n                            sync Quake saves, run the port on the mod (without --mod:\n                            couch-quake if found, else the port), sync saves again\n  --game quake2|halflife sync|saves|play   the same for Quake II and Half-Life\n                            (Half-Life through Steam or Xash3D FWGS)\n  --game build sync|saves|play [--mod <package>] [--map <map>] [--port <port>]\n                            Duke Nukem 3D, Blood, Shadow Warrior, Redneck Rampage...\n                            (the best port for the package's game: EDuke32, Raze, NBlood...)\n  ports                    list the source ports that can be downloaded\n  ports get <name>...      download them, or bring them up to date\n  ports update             bring every downloaded port up to date\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: fps-bridge [flags] [web|sync|saves|play|ports]\n\n  (no command)  open the window (use this in Game Mode)\n  web           serve the same screen as a local web page for a desktop browser\n  sync          headless: sync the collections chosen last time\n  saves         headless: sync saved games with the server and back up settings files\n  saves pull <device>   copy another device's saves here\n  saves settings [<device>]   copy another device's settings files here; without a\n                name bring this device's own back from its backup\n  play          headless: sync saves, run couch-doom, sync saves again\n  --game quake sync         sync the Quake collections chosen last time\n  --game quake saves        sync only Quake saves (plain saves syncs both games)\n  --game quake play [--mod <gamedir|package id>] [--port <port>]\n                            sync Quake saves, run the port on the mod (without --mod:\n                            couch-quake if found, else the port), sync saves again\n  --game quake2|halflife sync|saves|play   the same for Quake II and Half-Life\n                            (Half-Life through Steam or Xash3D FWGS)\n  --game build sync|saves|play [--mod <package>] [--map <map>] [--port <port>]\n                            Duke Nukem 3D, Blood, Shadow Warrior, Redneck Rampage...\n                            (the best port for the package's game: EDuke32, Raze, NBlood...)\n  ports                    list the source ports that can be downloaded\n  ports get <name>...      download them, or bring them up to date\n  ports update             bring every downloaded port up to date\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -198,8 +198,8 @@ func headlessSaves(cfg *config.Config, sub, device, game string) int {
 		fmt.Fprintln(os.Stderr, "set server_url and saves_token in the config first")
 		return 1
 	}
-	if sub != "" && (sub != "pull" || device == "") {
-		fmt.Fprintln(os.Stderr, "usage: fps-bridge saves [pull <device>]")
+	if sub != "" && sub != "settings" && (sub != "pull" || device == "") {
+		fmt.Fprintln(os.Stderr, "usage: fps-bridge saves [pull <device> | settings [<device>]]")
 		return 2
 	}
 	if p := ctl.RunningPort(*cfg); p != "" {
@@ -215,9 +215,15 @@ func headlessSaves(cfg *config.Config, sub, device, game string) int {
 	defer stop()
 	deps := savesync.Deps{Game: game, Cfg: cfg, API: bmm.NewSaves(cfg.ServerURL, cfg.SavesToken), State: st, Log: func(m string) { fmt.Println(m) }}
 	var res *savesync.Result
-	if sub == "pull" {
-		res, err = savesync.Pull(ctx, deps, device)
-	} else {
+	switch sub {
+	case "pull":
+		res, err = savesync.Pull(ctx, deps, device, false)
+	case "settings":
+		if device == "" {
+			device = cfg.DeviceID
+		}
+		res, err = savesync.Pull(ctx, deps, device, true)
+	default:
 		res, err = savesync.Sync(ctx, deps)
 	}
 	if err == nil {

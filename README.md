@@ -124,9 +124,11 @@ Ironwail have tabs of their own for mouse and gamepad, keys and buttons, picture
 Half-Life port has **Config file** for your own lines and **Copy from last map played**. Kept in
 `port-settings/<port>/`:
 
-- `defaults.cfg`: for every mod, synced with the saves (your own lines last);
-- `device.cfg`: what belongs to this device's screen and hardware (marked "This device only"), never synced;
-- `maps/<gamedir>.cfg`: what one map does differently, on this device.
+- `defaults.cfg`: for every mod (your own lines last);
+- `device.cfg`: what belongs to this device's screen and hardware, never copied to another device;
+- `maps/<gamedir>.cfg`: what one map does differently.
+
+All of it is this device's own and backed up (see Saves sync).
 
 At each start they are written to `fps-bridge.cfg` in the mod's folder and run with `+exec`; Yamagi gets the
 device's settings as `+set` arguments too, since the renderer is chosen before any config of ours runs. Quake's ports get `name "value"` lines, because
@@ -218,7 +220,7 @@ not found). Each entry runs the same flow as `play --game quake`, then reopens t
 mission-pack mods, the extra arguments, and `+map <startMap>` when the release names one.
 
 **Saves**: saves sync also covers Quake, per installed package and port, like Doom's per package and port:
-the top-level `*.sav` files and `config.cfg` go to the package's scope as `<port>/<file>` (for example
+the top-level `*.sav` files go to the package's scope as `<port>/<file>` (for example
 `package/<id>`, `ironwail/s0.sav`). Each configured Quake port gets its folder (the chosen port first). For most
 ports that is the gamedir. Newer Ironwail builds use `~/.ironwail/<gamedir>` instead and show only the saves there,
 so the bridge looks into the installed program to see which kind it is, and when that changes (after an update, say)
@@ -262,7 +264,17 @@ Publish a version with `scripts/release.sh v1.2.3` (needs `gh` and Docker; the r
 Needs the server's saves API (set `BMM_SAVES_TOKEN_FILE` there; the token is shown on its API page).
 Put the token and this device's name in Settings, then use **Sync saves** or `fps-bridge saves`.
 
-- Syncs each package's save folder (per source port) and each port's `*.ini` / `*.cfg` config files.
+- **Saves are shared, settings are each device's own, and both are backed up** (since v0.23). Each package's save folder
+  (per source port) goes to the space every device shares; settings files go to this device's space on the server, with
+  the last 20 older versions of each, and never reach another device by themselves.
+- Settings files are: a Doom or Build port's `*.ini` / `*.cfg`; what a Quake, Quake II or Half-Life port writes per mod
+  and for the base game (`ironwail.cfg`, `vkQuake.cfg`, `config.cfg`, ...); and the settings made in the bridge. The
+  bridge's own `config.json` is left out: it holds the access tokens.
+- **Copy its settings now** (or `fps-bridge saves settings <device>`) copies another device's settings here. In Quake,
+  Quake II and Half-Life the screen and hardware lines stay this device's; Doom and Build files are copied whole.
+  `shared` as the name takes what bridges up to v0.22 kept there.
+- **Bring this device's settings back from the backup** (or `fps-bridge saves settings`) also writes into base game
+  folders, which a sync does not. A device set up anew under its old name gets the rest back at its first sync.
 - **One shared save space** (the default): every device syncs with the server's `shared` space, so
   the next device you play on picks up your latest saves without a Pull. Tick "Keep this device's
   saves apart" in Settings to use this device's own space (its device name) instead, as before.
@@ -273,7 +285,7 @@ Put the token and this device's name in Settings, then use **Sync saves** or `fp
 - If a file changed on both sides, your file is kept and the server's copy is saved beside it as
   `<name>.conflict-<device>-<time>`. Delete that copy to keep your file (it is then uploaded), or
   replace your file with it to take the server's.
-- **Pull** (or `fps-bridge saves pull <device>`) copies another device's files here; your own differing
+- **Pull** (or `fps-bridge saves pull <device>`) copies another device's saves here; your own differing
   files are kept as `<name>.before-pull-<time>`.
 - Close the game before syncing; the bridge does not check whether a port is running.
 

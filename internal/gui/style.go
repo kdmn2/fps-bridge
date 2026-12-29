@@ -183,7 +183,7 @@ func (u *ui) navButton(gtx layout.Context, zone, idx int, b *widget.Clickable, t
 	})
 }
 
-// outlined draws a small label in a frame: a key to press, "This device only".
+// outlined draws a small label in a frame: a key to press, "Screen and hardware".
 func (u *ui) outlined(txt string, line, fg color.NRGBA) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		return widget.Border{Color: line, Width: unit.Dp(1), CornerRadius: u.dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

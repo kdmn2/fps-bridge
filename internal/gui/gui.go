@@ -160,9 +160,11 @@ type ui struct {
 	savesPendNew   bool      // savesPend was replaced since the last frame
 	savesPendAt    time.Time // the frame it was replaced in
 	savesRecheck   bool
+	savesAsked     bool // a button on Saves and server started the job: its result shows there
 	syncing        bool // a library sync was started: refresh the lists when it ends
 	pullBtn        widget.Clickable
 	pullFrom       widget.Editor
+	settingsFrom   widget.Editor
 	savesTok       widget.Editor
 	savesSet       bool
 	cancelBtn      widget.Clickable
@@ -235,6 +237,7 @@ func newUI(c *ctl.Controller) *ui {
 	mk("This device's name on the server (letters, digits, hyphens)", "steamdeck", func(c ctlCfg) string { return c.DeviceID })
 	mk("Interface size in % (empty: fitted to the screen; 50 to 200)", "100", func(c ctlCfg) string { return c.UIPercent })
 	u.pullFrom.SingleLine = true
+	u.settingsFrom.SingleLine = true
 	u.savesTok.SingleLine = true
 	u.savesTok.Mask = '•'
 	u.token.SingleLine = true
@@ -725,7 +728,7 @@ func (u *ui) handle(gtx layout.Context) {
 			u.setStatus = err.Error()
 		} else {
 			u.msg = ""
-			u.setStatus = "Pulling saves from " + from + "; the line below shows the progress."
+			u.setStatus, u.savesAsked = "", true
 			u.savesPend, u.savesRecheck = nil, true
 		}
 	}

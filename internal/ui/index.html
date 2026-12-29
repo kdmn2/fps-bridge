@@ -238,7 +238,7 @@ function renderSettings() {
       check('verify_files', 'Check installed files on every sync', c.verify_files, 're-downloads or re-unpacks whatever differs from the manager; slower, most of all with big Quake mods');
   } else if (section === 'saves') {
     h = `<h3>Saves</h3>` + check('auto_sync_saves', 'Sync saves automatically when FPS Bridge opens', c.auto_sync_saves) +
-      check('device_saves', 'Keep this device’s saves apart', c.device_saves, 'off: every device shares one save space') + `<div id="conflicts"></div>`;
+      check('device_saves', 'Keep this device’s saves apart', c.device_saves, 'off: every device shares one save space. Settings files are always this device’s own, and backed up') + `<div id="conflicts"></div>`;
     loadConflicts();
   } else if (g) {
     h = `<h3>${badge(g.id)} ${esc(g.title)}</h3>` + check('shown', `Show ${g.title} in the library`, g.shown, 'off: hidden and not synced');

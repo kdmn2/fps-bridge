@@ -378,7 +378,7 @@ func (c *Config) ApplyDefaults() {
 		host, _ := os.Hostname()
 		c.DeviceID = Slug(host)
 	}
-	if c.DeviceID == "" {
+	if c.DeviceID == "" || c.DeviceID == SharedSaveSpace { // that one is every device's
 		c.DeviceID = "device"
 	}
 	if c.Listen == "" {

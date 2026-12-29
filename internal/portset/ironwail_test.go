@@ -9,6 +9,7 @@ import (
 
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/quake"
+	"fps-bridge/internal/savesync"
 	"fps-bridge/internal/state"
 )
 
@@ -102,7 +103,7 @@ func TestSchemes(t *testing.T) {
 				if vars[x.Var] || notSettings.MatchString(x.Var) {
 					t.Errorf("%s: %s is there twice or never passed on", name, x.Var)
 				}
-				if !x.Device && perDevice.MatchString(x.Var) {
+				if !x.Device && savesync.PerDevice.MatchString(x.Var) {
 					t.Errorf("%s: %s would be left out when read", name, x.Var)
 				}
 				vars[x.Var] = true

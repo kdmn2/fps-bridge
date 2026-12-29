@@ -15,11 +15,12 @@ import (
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/quake"
+	"fps-bridge/internal/savesync"
 	"fps-bridge/internal/state"
 )
 
-// Beside defaults.cfg (every mod, synced) a port's folder holds what stays on this device: the
-// settings of its screen and hardware, and what a single mod does differently.
+// Beside defaults.cfg (every mod) a port's folder holds the settings of this device's screen and
+// hardware, and what a single mod does differently. All of it is this device's own and backed up.
 const (
 	deviceFile  = "device.cfg"
 	mapsFolder  = "maps"
@@ -146,7 +147,7 @@ func (ls lines) without(name, key string) lines {
 // kept is a port's settings as stored.
 type kept struct {
 	from   string
-	shared lines  // for every mod, on every device
+	shared lines  // for every mod
 	own    string // the player's own lines, as typed; run last
 	device lines  // of this device
 }
@@ -156,7 +157,7 @@ func deviceVar(p quake.Port, name string) bool {
 	if s := SchemeFor(p).Setting(name); s != nil {
 		return s.Device
 	}
-	return perDevice.MatchString(name)
+	return savesync.PerDevice.MatchString(name)
 }
 
 func load(p quake.Port) kept {
@@ -632,8 +633,8 @@ func NewWatch(cfg *config.Config, game string, p quake.Port, gamedir, title, hom
 	if dir == "" {
 		dir = spec.BaseFolder
 	}
-	for _, d := range folders(p, game, home, filepath.Join(base, dir), dir) {
-		w.files = append(w.files, filepath.Join(d, configName(p)))
+	for _, d := range savesync.ConfigFolders(p, game, home, filepath.Join(base, dir), dir) {
+		w.files = append(w.files, filepath.Join(d, savesync.ConfigName(p)))
 	}
 	before := w.read(time.Time{})
 	w.vars, w.binds = before.vars(), before.binds()

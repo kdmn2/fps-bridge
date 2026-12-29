@@ -50,6 +50,7 @@ func (u *ui) open(s screen) {
 	u.places[u.screen] = u.here()
 	p, back := u.places[s]
 	u.screen, u.setStatus, u.msg, u.notice = s, "", "", ""
+	u.savesAsked = false
 	u.setBody.Position = layout.Position{}
 	switch s {
 	case screenPlay: // always at Continue
@@ -337,7 +338,7 @@ func (u *ui) bottomLine() layout.Widget {
 		return line(fmt.Sprintf("Syncing: %s of %s", fmtBytes(job.Done), fmtBytes(job.Total)), style{color: u.theme.fg})
 	case job.Running:
 		return line("Working…", style{color: u.theme.fg})
-	case u.screen == screenGames || u.screen == screenServer:
+	case u.screen == screenGames || u.screen == screenServer && !(u.savesAsked && job.Finished):
 		return line("Changes save as you make them.", style{color: u.theme.fg})
 	case u.notice != "":
 		return line(u.notice, style{color: green})

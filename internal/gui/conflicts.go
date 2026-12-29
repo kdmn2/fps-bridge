@@ -66,7 +66,7 @@ func (u *ui) conflictRow(c savesync.Conflict) setRow {
 			if !idle || u.savesRecheck {
 				return
 			}
-			u.savesRecheck = true
+			u.savesRecheck, u.savesAsked = true, true
 			u.setStatus = ""
 			if err := u.c.SettleSave(c.ID, useServer); err != nil {
 				u.setStatus = err.Error()

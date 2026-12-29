@@ -50,25 +50,61 @@ type Deps struct {
 type Result struct {
 	Uploaded, Downloaded, Conflicts, Unchanged int
 	Local                                      int // save files found on this device
+	Settings                                   int // settings files found on this device
 	Warnings                                   []string
 }
 
-// space is the saves API device this device syncs with (config.SaveSpaceID).
-func (d Deps) space() string { return d.Cfg.SaveSpaceID() }
+// pass is one of the two halves of a sync: the saves, in the space all devices share (or this
+// device's own, config.SaveSpaceID), and the settings files, always in this device's own space.
+type pass struct {
+	configs bool
+	space   string // saves API device id
+	bases   map[string]state.SaveBase
+	ts      []target
+	// first: this device synced its settings with the saves until now (bridges up to v0.22). What
+	// it has is what it plays with, so that goes to its own space without a question.
+	first bool
+}
 
-// adoptSpace makes the remembered sync bases belong to the current save space. Bases recorded
-// against another space (switching between the shared and the per-device space) say nothing
-// about this one and are dropped, so every file is compared afresh: equal files are adopted,
-// different ones become conflict copies, nothing is overwritten.
-func (d Deps) adoptSpace() {
+// movesConfigs reports whether this device has synced before, but never its settings on their own.
+func (d Deps) movesConfigs() bool {
+	return d.State.ConfigsSpace == "" && (d.State.SavesSpace != "" || len(d.State.Saves) > 0)
+}
+
+// passes are the halves of a sync, without changing the state. Bases recorded against another
+// space (switching between the shared and the per-device space, a renamed device) say nothing about
+// this one and are left out, so every file is compared afresh: equal files are adopted, different
+// ones become conflicts, nothing is overwritten.
+func (d Deps) passes() (saves, configs pass) {
+	saves = pass{space: d.Cfg.SaveSpaceID(), bases: d.State.Saves, ts: targets(d.Cfg, d.State, d.Game)}
 	owner := d.State.SavesSpace
 	if owner == "" {
 		owner = d.Cfg.DeviceID
 	}
-	if owner != d.space() || d.State.Saves == nil {
-		d.State.Saves = map[string]state.SaveBase{}
+	if owner != saves.space || saves.bases == nil {
+		saves.bases = map[string]state.SaveBase{}
 	}
-	d.State.SavesSpace = d.space()
+	configs = pass{configs: true, space: d.Cfg.DeviceID, bases: d.State.Configs, first: d.movesConfigs()}
+	game := d.Game
+	if configs.first {
+		game = "" // once, for every game
+	}
+	configs.ts = configTargets(d.Cfg, d.State, game, fsutil.Home())
+	if configs.bases == nil || !configs.first && d.State.ConfigsSpace != configs.space {
+		configs.bases = map[string]state.SaveBase{}
+	}
+	return saves, configs
+}
+
+// adopt is passes with their bases put into the state, for what changes them.
+func (d Deps) adopt() (saves, configs pass) {
+	saves, configs = d.passes()
+	d.State.Saves, d.State.SavesSpace = saves.bases, saves.space
+	d.State.Configs = configs.bases
+	if !configs.first {
+		d.State.ConfigsSpace = configs.space
+	}
+	return saves, configs
 }
 
 func (d Deps) logf(format string, a ...any) {
@@ -83,9 +119,13 @@ type target struct {
 	root   string
 	prefix string   // added in front of the file's path inside root
 	exts   []string // when set: only top-level files with these endings
+	// ask: a base game's own folder. Its settings are backed up, but written there only when the
+	// player says so (Settle, Pull).
+	ask bool
 }
 
-// targets maps the configured source ports and synced packages onto local folders.
+// targets maps the saves of the configured source ports and synced packages onto local folders;
+// configTargets does it for their settings.
 func targets(cfg *config.Config, st *state.State, game string) []target {
 	var out []target
 	seen := map[string]bool{}
@@ -108,10 +148,8 @@ func targets(cfg *config.Config, st *state.State, game string) []target {
 			continue
 		}
 		if p.ConfigDir != "" {
-			root := expand(p.ConfigDir)
-			add(target{scope: "engine/" + key, root: root, exts: configExts})
 			if cfg.SharedSaves {
-				add(target{scope: "engine/" + key, root: filepath.Join(root, "savegames"), prefix: "savegames/"})
+				add(target{scope: "engine/" + key, root: filepath.Join(expand(p.ConfigDir), "savegames"), prefix: "savegames/"})
 			}
 		}
 		if cfg.SharedSaves {
@@ -143,16 +181,6 @@ func targets(cfg *config.Config, st *state.State, game string) []target {
 			}
 		}
 	}
-	for _, g := range []string{config.GameQuake, config.GameQuake2, config.GameHalfLife} {
-		if game == "" || game == g {
-			for _, p := range cfg.For(g).Ports {
-				// Settings the player wants in every mod (package portset).
-				if key := config.Slug(p.Name); key != "" && p.Problem() == "" {
-					add(target{scope: "engine/" + key, root: PortSettingsDir(key), exts: []string{"defaults.cfg"}})
-				}
-			}
-		}
-	}
 	if game == "" || game == config.GameBuild {
 		for _, t := range buildSaveTargets(cfg, st, fsutil.Home()) {
 			add(t)
@@ -160,9 +188,6 @@ func targets(cfg *config.Config, st *state.State, game string) []target {
 	}
 	return out
 }
-
-// PortSettingsDir is where this device keeps the settings of a port (by key) for every mod.
-func PortSettingsDir(key string) string { return filepath.Join(config.DataDir(), "port-settings", key) }
 
 // buildSaveTargets maps the save folders of the configured Build ports (docs/GAMES.md). The
 // ports keep one save folder for every mod, so the bridge swaps a package's saves in while it
@@ -310,7 +335,7 @@ func gameDirSaveFolder(game, home, gd, gamedir string) string {
 // mod (Quake: id1, hipnotic, rogue; Quake II: baseq2, xatrix, rogue; Half-Life: valve, gearbox,
 // bshift) onto the scope engine/<game>-<folder>, under "<port>/" for Quake like a package's and
 // "<game>/" for the others. Only folders already on this device are mapped, and only save files:
-// Quake's top-level *.sav (not config.cfg) and Quake II's or Half-Life's save folder. Nothing
+// Quake's top-level *.sav and Quake II's or Half-Life's save folder. Nothing
 // else in a base game folder is read or written.
 func baseGameSaveTargets(cfg *config.Config, game, home string) []target {
 	spec := quake.SpecFor(game)
@@ -368,9 +393,7 @@ func baseGameSaveTargets(cfg *config.Config, game, home string) []target {
 }
 
 var (
-	configExts = []string{".ini", ".cfg"}
-	quakeExts  = []string{".sav", "config.cfg"}
-	// quakeSaveExts: in a base game folder only saves are synced, never its config.
+	configExts    = []string{".ini", ".cfg"}
 	quakeSaveExts = []string{".sav"}
 )
 
@@ -421,7 +444,7 @@ func quakeFolder(p quake.Port, home, gamedirPath, gamedir string) string {
 	return gamedirPath
 }
 
-// quakeTargets maps each installed Quake package's saves (*.sav and config.cfg, top level only)
+// quakeTargets maps each installed Quake package's saves (*.sav, top level only)
 // onto its package scope, one folder per configured Quake port under "<port>/", like Doom's
 // per-package, per-port folders. The chosen port comes first; a folder already mapped for one
 // port is not mapped again for another. Without any port the gamedir is mapped as "quake/".
@@ -460,7 +483,7 @@ func quakeTargets(cfg *config.Config, st *state.State, home string) []target {
 			continue // not installed here
 		}
 		if len(ports) == 0 {
-			out = append(out, target{scope: "package/" + id, root: gd, prefix: "quake/", exts: quakeExts})
+			out = append(out, target{scope: "package/" + id, root: gd, prefix: "quake/", exts: quakeSaveExts})
 			continue
 		}
 		claimed := map[string]bool{}
@@ -470,7 +493,7 @@ func quakeTargets(cfg *config.Config, st *state.State, home string) []target {
 				continue
 			}
 			claimed[root] = true
-			out = append(out, target{scope: "package/" + id, root: root, prefix: config.Slug(port.Name) + "/", exts: quakeExts})
+			out = append(out, target{scope: "package/" + id, root: root, prefix: config.Slug(port.Name) + "/", exts: quakeSaveExts})
 		}
 	}
 	return out
@@ -488,6 +511,7 @@ type localFile struct {
 	sha              string
 	size             int64
 	mod              time.Time
+	ask              bool // target.ask
 }
 
 // foundSummary lists whose save files were found, with their number ("NailBomb 22, Zer0 Signal 4"),
@@ -597,7 +621,7 @@ func scan(t target) []localFile {
 		if err != nil {
 			return nil
 		}
-		out = append(out, localFile{scope: t.scope, path: remote, abs: path, sha: hashBytes(data), size: int64(len(data)), mod: info.ModTime()})
+		out = append(out, localFile{scope: t.scope, path: remote, abs: path, sha: hashBytes(data), size: int64(len(data)), mod: info.ModTime(), ask: t.ask})
 		return nil
 	})
 	return out
@@ -605,8 +629,14 @@ func scan(t target) []localFile {
 
 // resolve maps a remote (scope, path) to a local file, or "" if no folder is mapped to it.
 func resolve(ts []target, scope, path string) string {
+	abs, _ := locate(ts, scope, path)
+	return abs
+}
+
+// locate is resolve, with whether that folder is written to only when the player says so.
+func locate(ts []target, scope, path string) (abs string, ask bool) {
 	if !validRemotePath(path) {
-		return ""
+		return "", false
 	}
 	for _, t := range ts {
 		if t.scope != scope || (t.prefix != "" && !strings.HasPrefix(path, t.prefix)) {
@@ -620,9 +650,9 @@ func resolve(ts []target, scope, path string) string {
 		if r, err := filepath.Rel(t.root, abs); err != nil || strings.HasPrefix(r, "..") {
 			continue
 		}
-		return abs
+		return abs, t.ask
 	}
-	return ""
+	return "", false
 }
 
 func baseKey(scope, path string) string { return scope + "|" + path }
@@ -642,14 +672,14 @@ func conflictName(abs, device string) string {
 	return strings.TrimSuffix(abs, ext) + ".conflict-" + device + "-" + time.Now().Format("20060102-150405") + ext
 }
 
-// bothSides lists the files here and on the server that ts maps, and the keys of either in order.
-func bothSides(ctx context.Context, d Deps, ts []target) (local map[string]localFile, remote map[string]bmm.SaveItem, order []string, err error) {
-	items, err := d.API.List(ctx, d.space())
+// bothSides lists the files here and on the server that p maps, and the keys of either in order.
+func bothSides(ctx context.Context, d Deps, p pass) (local map[string]localFile, remote map[string]bmm.SaveItem, order []string, err error) {
+	items, err := d.API.List(ctx, p.space)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	local, remote = map[string]localFile{}, map[string]bmm.SaveItem{}
-	for _, t := range ts {
+	for _, t := range p.ts {
 		for _, f := range scan(t) {
 			k := baseKey(f.scope, f.path)
 			if _, dup := local[k]; !dup {
@@ -661,7 +691,7 @@ func bothSides(ctx context.Context, d Deps, ts []target) (local map[string]local
 	for _, it := range items {
 		k := baseKey(it.Scope, it.Path)
 		remote[k] = it
-		if _, here := local[k]; !here && resolve(ts, it.Scope, it.Path) != "" {
+		if _, here := local[k]; !here && resolve(p.ts, it.Scope, it.Path) != "" {
 			order = append(order, k)
 		}
 	}
@@ -672,32 +702,56 @@ func bothSides(ctx context.Context, d Deps, ts []target) (local map[string]local
 // Sync reconciles this device's files with the server.
 func Sync(ctx context.Context, d Deps) (*Result, error) {
 	res := &Result{}
-	d.adoptSpace()
+	saves, configs := d.adopt()
 	if d.Game == "" || d.Game == config.GameQuake {
 		MoveIronwailSaves(d.Cfg, d.State, fsutil.Home(), d.logf)
 	}
-	ts := targets(d.Cfg, d.State, d.Game)
-	if len(ts) == 0 {
+	if len(saves.ts)+len(configs.ts) == 0 {
 		d.logf("No save folders to sync yet (sync some maps and add a source port first)")
 		return res, nil
 	}
-	local, remote, order, err := bothSides(ctx, d, ts)
-	if err != nil {
-		return nil, err
+	for _, p := range []pass{saves, configs} {
+		if len(p.ts) == 0 {
+			continue
+		}
+		if err := d.sync(ctx, p, res); err != nil {
+			return res, err
+		}
 	}
-	res.Local = len(local)
+	d.State.ConfigsSpace = configs.space // every settings file is in its new place
+	return res, nil
+}
+
+// sync reconciles one half.
+func (d Deps) sync(ctx context.Context, p pass, res *Result) error {
+	local, remote, order, err := bothSides(ctx, d, p)
+	if err != nil {
+		return err
+	}
+	if p.configs {
+		res.Settings = len(local)
+	} else {
+		res.Local = len(local)
+	}
 	if sum := foundSummary(d.State, local); sum != "" {
-		d.logf("Save files on this device: %s", sum)
+		what := "Save files"
+		if p.configs {
+			what = "Settings files"
+		}
+		d.logf("%s on this device: %s", what, sum)
+	}
+	if p.configs && p.first {
+		d.logf("Settings now belong to this device alone: they are backed up as %s, and saves stay shared as before", p.space)
 	}
 
-	slots := waitingSlots(local, remote, d.State.Saves)
+	slots := waitingSlots(local, remote, p.bases)
 	for _, k := range order {
 		if err := ctx.Err(); err != nil {
-			return res, err
+			return err
 		}
 		l, hasL := local[k]
 		r, hasR := remote[k]
-		b, hasB := d.State.Saves[k]
+		b, hasB := p.bases[k]
 		if waits(slots, k, l, hasL, r, hasR, b, hasB) {
 			res.Unchanged++
 			continue
@@ -714,7 +768,7 @@ func Sync(ctx context.Context, d Deps) (*Result, error) {
 				warn("%s: %v", path, err)
 				return
 			}
-			v, err := d.API.Put(ctx, d.space(), scope, path, data, l.mod, ifVersion)
+			v, err := d.API.Put(ctx, p.space, scope, path, data, l.mod, ifVersion)
 			switch {
 			case errors.Is(err, bmm.ErrPrecondition):
 				warn("%s changed on the server while syncing; it will be checked next time", path)
@@ -724,18 +778,18 @@ func Sync(ctx context.Context, d Deps) (*Result, error) {
 				if v == 0 {
 					v = ifVersion + 1
 				}
-				d.State.Saves[k] = state.SaveBase{Version: v, SHA256: hashBytes(data)}
+				p.bases[k] = state.SaveBase{Version: v, SHA256: hashBytes(data)}
 				res.Uploaded++
 				d.logf("Uploaded %s", path)
 			}
 		}
 		download := func() {
-			data, err := d.API.Get(ctx, d.space(), scope, path)
+			data, err := d.API.Get(ctx, p.space, scope, path)
 			if err != nil {
 				warn("%s: download failed: %v", path, err)
 				return
 			}
-			abs := resolve(ts, scope, path)
+			abs := resolve(p.ts, scope, path)
 			if abs == "" || hashBytes(data) != r.SHA256 {
 				warn("%s: skipped (no local folder or the data did not match)", path)
 				return
@@ -745,7 +799,7 @@ func Sync(ctx context.Context, d Deps) (*Result, error) {
 				warn("%s: %v", path, err)
 				return
 			}
-			d.State.Saves[k] = state.SaveBase{Version: r.Version, SHA256: r.SHA256}
+			p.bases[k] = state.SaveBase{Version: r.Version, SHA256: r.SHA256}
 			res.Downloaded++
 			d.logf("Downloaded %s", path)
 		}
@@ -754,18 +808,26 @@ func Sync(ctx context.Context, d Deps) (*Result, error) {
 		case !hasR && hasL:
 			upload(0)
 		case hasR && !hasL:
-			if hasB {
+			if _, ask := locate(p.ts, scope, path); p.first {
+				p.bases[k] = state.SaveBase{Version: r.Version, SHA256: r.SHA256} // from long ago: not wanted
+				res.Unchanged++
+			} else if hasB || ask {
 				res.Unchanged++ // deleted here on purpose; the server keeps its copy
 			} else {
 				download()
 			}
 		case l.sha == r.SHA256:
-			d.State.Saves[k] = state.SaveBase{Version: r.Version, SHA256: r.SHA256}
+			p.bases[k] = state.SaveBase{Version: r.Version, SHA256: r.SHA256}
 			res.Unchanged++
+		case p.first:
+			upload(r.Version)
 		case hasB && b.SHA256 == r.SHA256: // only the local side changed
 			upload(r.Version)
-		case hasB && b.SHA256 == l.sha: // only the server side changed
+		case hasB && b.SHA256 == l.sha && !l.ask: // only the server side changed
 			download()
+		case l.ask: // the player chooses; no copy goes into a base game's folder
+			res.Conflicts++
+			warn("%s differs from the backup of %s; choose which to keep", path, scopeTitle(d.State, scope))
 		default: // both changed, or two different files met for the first time
 			if hasB && b.ConflictSHA == r.SHA256 {
 				if b.ConflictFile != "" && fsutil.Exists(b.ConflictFile) {
@@ -775,45 +837,48 @@ func Sync(ctx context.Context, d Deps) (*Result, error) {
 				upload(r.Version) // the conflict copy was removed: keep the local file
 				continue
 			}
-			data, err := d.API.Get(ctx, d.space(), scope, path)
+			data, err := d.API.Get(ctx, p.space, scope, path)
 			if err != nil || hashBytes(data) != r.SHA256 {
 				warn("%s: conflict could not be saved: %v", path, err)
 				continue
 			}
-			cf := conflictName(l.abs, d.space())
+			cf := conflictName(l.abs, p.space)
 			if err := writeLocal(cf, data, time.Time{}); err != nil {
 				warn("%s: %v", path, err)
 				continue
 			}
 			nb := b
 			nb.ConflictSHA, nb.ConflictFile = r.SHA256, cf
-			d.State.Saves[k] = nb
+			p.bases[k] = nb
 			res.Conflicts++
 			warn("%s changed on both sides; the server's copy is saved as %s", path, filepath.Base(cf))
 		}
 	}
-	return res, nil
+	return nil
 }
 
-// Pull copies another device's files onto this one. A local file that differs is kept next
-// to the new one as <name>.before-pull-<time>. Nothing on the server changes; the next Sync
-// uploads the pulled files under this device's name.
-func Pull(ctx context.Context, d Deps, from string) (*Result, error) {
+// Pull copies another device's saves onto this one, or with configs its settings files; there from
+// may be this device itself, to bring its backup back. A local file that differs is kept next to
+// the new one as <name>.before-pull-<time>. Nothing on the server changes; the next Sync uploads
+// the pulled files as this device's.
+func Pull(ctx context.Context, d Deps, from string, configs bool) (*Result, error) {
 	res := &Result{}
-	if from == "" || from == d.space() {
+	p, settings := d.adopt()
+	if configs {
+		p = settings
+	}
+	if from == "" || from == p.space && !configs {
 		return nil, errors.New("pick a different device to pull from")
 	}
-	d.adoptSpace()
 	if d.Game == "" || d.Game == config.GameQuake {
 		MoveIronwailSaves(d.Cfg, d.State, fsutil.Home(), d.logf)
 	}
-	ts := targets(d.Cfg, d.State, d.Game)
 	items, err := d.API.List(ctx, from)
 	if err != nil {
 		return nil, err
 	}
 	own := map[string]bmm.SaveItem{}
-	if mine, err := d.API.List(ctx, d.space()); err == nil {
+	if mine, err := d.API.List(ctx, p.space); err == nil {
 		for _, it := range mine {
 			own[baseKey(it.Scope, it.Path)] = it
 		}
@@ -822,42 +887,54 @@ func Pull(ctx context.Context, d Deps, from string) (*Result, error) {
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
-		abs := resolve(ts, it.Scope, it.Path)
+		abs := resolve(p.ts, it.Scope, it.Path)
 		if abs == "" {
-			res.Unchanged++ // a package or port this device does not have
+			continue // a package or port this device does not have, or the other kind of file
+		}
+		cur, cerr := os.ReadFile(abs)
+		if cerr == nil && hashBytes(cur) == it.SHA256 {
+			res.Unchanged++
 			continue
 		}
-		if cur, err := os.ReadFile(abs); err == nil {
-			if hashBytes(cur) == it.SHA256 {
-				res.Unchanged++
-				continue
-			}
-			ext := filepath.Ext(abs)
-			keep := strings.TrimSuffix(abs, ext) + ".before-pull-" + time.Now().Format("20060102-150405") + ext
-			if err := os.Rename(abs, keep); err != nil {
-				res.Warnings = append(res.Warnings, fmt.Sprintf("%s: %v", it.Path, err))
-				continue
-			}
+		warn := func(format string, a ...any) {
+			res.Warnings = append(res.Warnings, it.Path+": "+fmt.Sprintf(format, a...))
 		}
 		data, err := d.API.Get(ctx, from, it.Scope, it.Path)
 		if err != nil || hashBytes(data) != it.SHA256 {
-			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: download failed", it.Path))
+			warn("download failed")
 			continue
+		}
+		if configs && from != p.space {
+			var ok bool
+			if data, ok = foreign(it.Scope, it.Path, data, cur); !ok {
+				continue
+			}
+			if cerr == nil && string(data) == string(cur) {
+				res.Unchanged++
+				continue
+			}
+		}
+		if cerr == nil {
+			if err := setAside(abs); err != nil {
+				warn("%v", err)
+				continue
+			}
 		}
 		mod, _ := time.Parse(time.RFC3339, it.ModifiedAt)
 		if err := writeLocal(abs, data, mod); err != nil {
-			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: %v", it.Path, err))
+			warn("%v", err)
 			continue
 		}
 		// Treat this device's own server copy as the agreed base, so the next Sync sees a
 		// plain local change and uploads the pulled file instead of reporting a conflict.
-		if o, ok := own[baseKey(it.Scope, it.Path)]; ok {
-			d.State.Saves[baseKey(it.Scope, it.Path)] = state.SaveBase{Version: o.Version, SHA256: o.SHA256}
+		k := baseKey(it.Scope, it.Path)
+		if o, ok := own[k]; ok {
+			p.bases[k] = state.SaveBase{Version: o.Version, SHA256: o.SHA256}
 		} else {
-			delete(d.State.Saves, baseKey(it.Scope, it.Path))
+			delete(p.bases, k)
 		}
 		res.Downloaded++
-		d.logf("Pulled %s from %s", it.Path, from)
+		d.logf("Copied %s (%s) from %s", it.Path, scopeTitle(d.State, it.Scope), from)
 	}
 	return res, nil
 }
@@ -875,43 +952,49 @@ func (p Pending) None() bool { return p.ToUpload == 0 && p.ToDownload == 0 && p.
 // or in the saved state.
 func Check(ctx context.Context, d Deps) (Pending, error) {
 	var p Pending
-	ts := targets(d.Cfg, d.State, d.Game)
-	if len(ts) == 0 {
-		return p, nil
-	}
-	bases := d.State.Saves
-	if owner := d.State.SavesSpace; owner != d.space() && !(owner == "" && d.Cfg.DeviceID == d.space()) {
-		bases = nil // recorded against another save space; Sync will start afresh
-	}
-	local, remote, keys, err := bothSides(ctx, d, ts)
-	if err != nil {
-		return p, err
-	}
 	list := conflictList{}
-	slots := waitingSlots(local, remote, bases)
+	saves, configs := d.passes()
+	for _, half := range []pass{saves, configs} {
+		if len(half.ts) == 0 {
+			continue
+		}
+		if err := d.check(ctx, half, &p, list); err != nil {
+			return p, err
+		}
+	}
+	p.Items = list.sorted()
+	return p, nil
+}
+
+func (d Deps) check(ctx context.Context, half pass, p *Pending, list conflictList) error {
+	local, remote, keys, err := bothSides(ctx, d, half)
+	if err != nil {
+		return err
+	}
+	slots := waitingSlots(local, remote, half.bases)
 	for _, k := range keys {
 		if err := ctx.Err(); err != nil {
-			return p, err
+			return err
 		}
 		l, hasL := local[k]
 		r, hasR := remote[k]
-		b, hasB := bases[k]
+		b, hasB := half.bases[k]
 		before := p.Conflicts
 		switch {
 		case waits(slots, k, l, hasL, r, hasR, b, hasB):
 		case !hasR && hasL:
 			p.ToUpload++
 		case hasR && !hasL:
-			if !hasB {
+			if _, ask := locate(half.ts, r.Scope, r.Path); !hasB && !ask && !half.first {
 				p.ToDownload++
 			}
 		case l.sha == r.SHA256:
-		case hasB && b.SHA256 == r.SHA256:
+		case half.first, hasB && b.SHA256 == r.SHA256:
 			p.ToUpload++
-		case hasB && b.SHA256 == l.sha:
+		case hasB && b.SHA256 == l.sha && !l.ask:
 			p.ToDownload++
 		default:
-			if unsettled(l, r.SHA256, b, hasB) {
+			if l.ask || unsettled(l, r.SHA256, b, hasB) {
 				p.Conflicts++
 			} else {
 				p.ToUpload++ // the conflict copy was removed: the local file will win
@@ -922,6 +1005,5 @@ func Check(ctx context.Context, d Deps) (Pending, error) {
 			list.add(d.State, l, mod, p.Conflicts > before)
 		}
 	}
-	p.Items = list.sorted()
-	return p, nil
+	return nil
 }

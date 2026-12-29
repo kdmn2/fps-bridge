@@ -383,7 +383,7 @@ func (u *ui) gyroRow(gtx layout.Context) layout.Dimensions {
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 									layout.Rigid(u.text("Enable gyro", style{weight: font.SemiBold, size: 18, color: u.theme.heading, lines: 1})),
-									u.gapX(10), layout.Rigid(u.outlined("This device only", ownLine, ownText)))
+									u.gapX(10), layout.Rigid(u.outlined("Screen and hardware", ownLine, ownText)))
 							}),
 							layout.Rigid(u.text(help, style{size: 14, color: muted, lines: 2})))
 					}), u.gapX(20), layout.Rigid(u.strong(state, 16)), u.gapX(12), layout.Rigid(u.switchMark(p.Gyro)))
@@ -426,7 +426,7 @@ func (u *ui) settingRow(gtx layout.Context, i int, s *portset.Setting) layout.Di
 							kids := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								name := []layout.FlexChild{layout.Rigid(u.text(s.Name, style{weight: font.SemiBold, size: 18, color: u.theme.heading, lines: 1}))}
 								if s.Device {
-									name = append(name, u.gapX(10), layout.Rigid(u.outlined("This device only", ownLine, ownText)))
+									name = append(name, u.gapX(10), layout.Rigid(u.outlined("Screen and hardware", ownLine, ownText)))
 								}
 								return layout.Flex{Alignment: layout.Middle}.Layout(gtx, name...)
 							})}

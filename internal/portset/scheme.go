@@ -27,7 +27,7 @@ type Setting struct {
 	Unit            string // shown after a slider's value
 	Default         string // the port's own
 	Options         []Option
-	Device          bool // of one screen or machine: never synced
+	Device          bool // of one screen or machine: never copied to another device
 }
 
 // Action is something a key or a button does.

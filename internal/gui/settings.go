@@ -312,6 +312,15 @@ func (u *ui) updateButton() string {
 	return "Look for a newer version"
 }
 
+func (u *ui) copySettings(from string) {
+	u.setStatus = ""
+	if err := u.c.CopySettings(from); err != nil {
+		u.setStatus = err.Error()
+		return
+	}
+	u.savesPend, u.savesRecheck, u.savesAsked = nil, true, true
+}
+
 // serverRows is the Saves and server page.
 func (u *ui) serverRows() []setRow {
 	f := func(i int) *widget.Editor { return &u.fields[i].editor }
@@ -336,6 +345,18 @@ func (u *ui) serverRows() []setRow {
 			"off: every device shares one save space, so the next device continues where you left off"),
 		u.rowEditor("Copy another device's saves here (its name, as on the server's Saves page)", "", &u.pullFrom),
 		u.rowButton("b:pull", "Copy its saves now", func() { u.pullBtn.Click() }),
+		u.rowHead("Settings files"),
+		u.rowLabel("The settings of your source ports are backed up with the saves, for this device alone: other devices keep their own.", muted, 15),
+		u.rowEditor("Copy another device's settings here (its name, as on the server's Saves page)", "", &u.settingsFrom),
+		u.rowButton("b:settings", "Copy its settings now", func() {
+			from := strings.TrimSpace(u.settingsFrom.Text())
+			if from == "" {
+				u.setStatus = "Type the other device's name first."
+				return
+			}
+			u.copySettings(from)
+		}),
+		u.rowButton("b:restore", "Bring this device's settings back from the backup", func() { u.copySettings("") }),
 		u.rowHead("FPS Bridge "+update.Version),
 		u.rowLabel(u.updateLine(), muted, 15),
 		u.rowButton("b:update", u.updateButton(), func() {

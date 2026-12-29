@@ -194,8 +194,8 @@ func TestPullFromAnotherDevice(t *testing.T) {
 	if _, err := Sync(context.Background(), b); err != nil {
 		t.Fatal(err)
 	}
-	res, err := Pull(context.Background(), b, "desktop")
-	if err != nil || res.Downloaded != 2 {
+	res, err := Pull(context.Background(), b, "desktop", false)
+	if err != nil || res.Downloaded != 1 {
 		t.Fatalf("pull: %+v %v", res, err)
 	}
 	if read(t, mine) != "desktop-save" {
@@ -212,7 +212,7 @@ func TestPullFromAnotherDevice(t *testing.T) {
 	if res.Conflicts != 0 || string(srv.files["steamdeck|package/pkg_1|uzdoom/save01.zds"].data) != "desktop-save" {
 		t.Fatalf("post-pull sync: %+v", res)
 	}
-	if _, err := Pull(context.Background(), b, "steamdeck"); err == nil {
+	if _, err := Pull(context.Background(), b, "steamdeck", false); err == nil {
 		t.Fatal("pulling from itself must fail")
 	}
 }
@@ -446,7 +446,7 @@ func TestBuildSaveTargets(t *testing.T) {
 }
 
 // Saves of the base games played without a mod sync under engine/<game>-<folder>: Quake's *.sav
-// only (never config.cfg or game data), Quake II's and Half-Life's save folders. Folders that are
+// (its config.cfg is only backed up, never written there; no game data), Quake II's and Half-Life's save folders. Folders that are
 // not installed are not mapped, and nothing but save files is written into a base game folder.
 func TestBaseGameSaves(t *testing.T) {
 	srv := newFake()
@@ -480,6 +480,7 @@ func TestBaseGameSaves(t *testing.T) {
 	want := []string{
 		"legion|engine/halflife-valve|halflife/quick.sav",
 		"legion|engine/quake-hipnotic|quakespasm/s1.sav",
+		"legion|engine/quake-id1|quakespasm/config.cfg",
 		"legion|engine/quake-id1|quakespasm/s0.sav",
 		"legion|engine/quake2-baseq2|quake2/save1/game.ssv",
 	}
@@ -494,7 +495,7 @@ func TestBaseGameSaves(t *testing.T) {
 	srv.files["legion|engine/quake-id1|quakespasm/s0.sav"].data = []byte("e1m1 later")
 	srv.files["legion|engine/quake-id1|quakespasm/s0.sav"].version++
 	srv.files["legion|engine/quake-id1|quakespasm/pak0.pak"] = &fakeFile{[]byte("evil"), 1}
-	srv.files["legion|engine/quake-id1|quakespasm/config.cfg"] = &fakeFile{[]byte("evil"), 1}
+	srv.files["legion|engine/quake-id1|quakespasm/config.cfg"] = &fakeFile{[]byte("evil"), 2}
 	srv.files["legion|engine/quake-rogue|quakespasm/s0.sav"] = &fakeFile{[]byte("rogue"), 1}
 	if _, err := Sync(context.Background(), d); err != nil {
 		t.Fatal(err)
@@ -596,30 +597,5 @@ func TestSaveSyncSaysWhatItFound(t *testing.T) {
 		if !strings.Contains(strings.Join(logs, "\n"), "NailBomb 2, Quake II (baseq2) 1") {
 			t.Fatalf("log = %q", logs)
 		}
-	}
-}
-
-// The settings for every mod travel between devices like a save, per port.
-func TestPortSettingsSync(t *testing.T) {
-	srv := newFake()
-	d, root := setup(t, "legion")
-	d.API = srv
-	t.Setenv("HOME", filepath.Join(root, "home"))
-	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "a"))
-	d.Cfg.Settings(config.GameQuake2).Ports = []quake.Port{{Name: "Yamagi Quake II", Path: fakePort(t, root, "yquake2")}}
-	write(t, filepath.Join(PortSettingsDir("yamagi-quake-ii"), "defaults.cfg"), "set sensitivity \"7\"\n")
-	if _, err := Sync(context.Background(), d); err != nil {
-		t.Fatal(err)
-	}
-	if f := srv.files["legion|engine/yamagi-quake-ii|defaults.cfg"]; f == nil {
-		t.Fatalf("not uploaded: %v", srv.files)
-	}
-	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "b")) // another device
-	d.State.Saves = nil
-	if _, err := Sync(context.Background(), d); err != nil {
-		t.Fatal(err)
-	}
-	if got := read(t, filepath.Join(PortSettingsDir("yamagi-quake-ii"), "defaults.cfg")); !strings.Contains(got, "sensitivity") {
-		t.Fatalf("not brought here: %q", got)
 	}
 }
