@@ -75,6 +75,49 @@ func TestVkQuake2IsFoundAndStarted(t *testing.T) {
 	}
 }
 
+// Compilation Center's AppImage goes to the folder in $VKQUAKE2_DATA and puts links there: never
+// into the Quake II folder.
+func TestVkQuake2AppImage(t *testing.T) {
+	home := t.TempDir()
+	exe := program(t, filepath.Join(home, "Applications", "fps-bridge", "vkquake2.AppImage"), "x")
+	for _, name := range []string{"vkQuake2", "vkquake2.AppImage", "vkQuake2-1.5.10-2-gb987602.2-x86_64.AppImage"} {
+		if q1, q2 := Quake1.KnownPort(name), Quake2.KnownPort(name); q1 != "" || q2 != VkQuake2 {
+			t.Errorf("%s is %q for Quake, %q for Quake II", name, q1, q2)
+		}
+	}
+	for _, name := range []string{"vkquake", "vkquake-1.38.0-x86_64.AppImage", "vkQuake_2.0"} {
+		if q1 := Quake1.KnownPort(name); q1 != "vkQuake" {
+			t.Errorf("%s is %q for Quake", name, q1)
+		}
+	}
+
+	base := filepath.Join(home, "steam common", "Quake 2")
+	l := Launch{Spec: &Quake2, BaseDir: base, Gamedir: "sltrship", StartMap: "slot1", LinkDir: filepath.Join(home, "data", "vkquake2")}
+	p := Port{Name: VkQuake2, Path: exe}
+	if _, err := l.Command(p); err == nil || !strings.Contains(err.Error(), "pak0.pak") {
+		t.Fatalf("without game data: %v", err)
+	}
+	touchFile(t, filepath.Join(base, "baseq2", "PAK0.PAK"))
+	for i := 0; i < 2; i++ {
+		cmd, err := l.Command(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(cmd.Args[1:], " "); got != `+set vk_vsync 1 +set basedir "../../steam common/Quake 2" +set cddir . +set game sltrship +map slot1` {
+			t.Fatalf("args = %s", got)
+		}
+		if got := cmd.Env[len(cmd.Env)-1]; got != "VKQUAKE2_DATA="+l.LinkDir {
+			t.Fatalf("env = %s", got)
+		}
+	}
+	if to, _ := os.Readlink(filepath.Join(l.LinkDir, "baseq2", "pak0.pak")); to != filepath.Join(base, "baseq2", "PAK0.PAK") {
+		t.Fatalf("pak0 link = %q", to)
+	}
+	if es, _ := os.ReadDir(filepath.Join(base, "baseq2")); len(es) != 1 {
+		t.Fatalf("baseq2 was written to: %v", es)
+	}
+}
+
 func TestNumberPaks(t *testing.T) {
 	gd := t.TempDir()
 	touchFile(t, filepath.Join(gd, "pak0.pak"))

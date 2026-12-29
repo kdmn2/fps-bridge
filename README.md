@@ -111,6 +111,8 @@ Quake II mods without a start map on the server start at the first level found i
 vkQuake2 runs with its own folder as `cddir` and gets `pakN.pak` links for a mod's oddly named paks
 (it reads pak0 to pak9 only). It starts with vsync on, because without it vkQuake2 1.5.10 crashes on
 Mesa drivers (Intel, AMD); its saves are kept apart from the other ports', which cannot read them.
+The AppImage under "Ports to download" starts from a folder of the bridge's own
+(`~/.local/share/fps-bridge/vkquake2`, only links) and uses your Quake II folder as `basedir`.
 
 ### What a game printed, and settings for every mod
 

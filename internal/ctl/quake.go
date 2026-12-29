@@ -153,6 +153,7 @@ func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID, home
 	if err != nil {
 		return nil, "", err
 	}
+	l.LinkDir = filepath.Join(config.DataDir(), "vkquake2")
 	l.Settings = portset.Args(*p, l.Gamedir) // the file it names is written by PrepareGamePlay
 	cmd, err := l.Command(*p)
 	if err != nil {

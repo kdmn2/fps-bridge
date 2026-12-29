@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"fps-bridge/internal/couchdoom"
@@ -388,6 +389,7 @@ func (c *Config) ApplyDefaults() {
 		c.Section = "FPS Bridge"
 	}
 	c.Game = ParseGame(c.Game)
+	c.moveVkQuake2()
 	for _, g := range []string{GameQuake, GameQuake2, GameHalfLife} {
 		gs := c.settingsOf(g)
 		bd := strings.TrimSpace(gs.BaseDir)
@@ -500,5 +502,31 @@ func (c *Config) SetDataDirs(game string, dirs map[string]string) {
 	}
 	for slug, dir := range dirs {
 		gs.DataDirs[slug] = dir
+	}
+}
+
+// moveVkQuake2 puts vkQuake2 on Quake II's list: up to v0.23.0 its AppImage was taken for version
+// 2 of Quake's vkQuake.
+func (c *Config) moveVkQuake2() {
+	var kept, moved []quake.Port
+	for _, p := range c.settingsOf(GameQuake).Ports {
+		if p.Path != "" && quake.Quake2.KnownPort(filepath.Base(p.Path)) == quake.VkQuake2 {
+			moved = append(moved, quake.Port{Name: quake.VkQuake2, Path: p.Path})
+		} else {
+			kept = append(kept, p)
+		}
+	}
+	if len(moved) == 0 {
+		return
+	}
+	q1, q2 := c.Settings(GameQuake), c.Settings(GameQuake2)
+	q1.Ports = kept
+	for _, m := range moved {
+		if !slices.ContainsFunc(q2.Ports, func(p quake.Port) bool { return p.Path == m.Path }) {
+			q2.Ports = append(q2.Ports, m)
+		}
+	}
+	if !slices.ContainsFunc(kept, func(p quake.Port) bool { return p.Label() == q1.Port }) {
+		q1.Port = "" // it was the one chosen for Quake
 	}
 }

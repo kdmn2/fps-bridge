@@ -112,6 +112,9 @@ func (s *Spec) ScanPorts(home string, pathDirs, flatpakRoots []string) []Port {
 // portName is the known port the program at p looks like, "" for none.
 func (s *Spec) portName(p string) string {
 	base := strings.ToLower(filepath.Base(p))
+	if s.ID == "quake" && strings.HasPrefix(base, "vkquake2") {
+		return "" // a Quake II port, not version 2 of vkQuake
+	}
 	for _, kp := range s.ports {
 		if kp.File != nil && kp.File.MatchString(base) {
 			if s.ID == "quake2" && looksLikeVkQuake2(p) {

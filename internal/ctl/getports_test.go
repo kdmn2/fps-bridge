@@ -29,7 +29,7 @@ func TestGetPort(t *testing.T) {
 			return
 		}
 		var apps []any
-		for _, n := range []string{"Nugget-Doom", "yquake2remaster", "yquake2", "ironwail", "Rednukem", "SurrealEngine"} {
+		for _, n := range []string{"Nugget-Doom", "yquake2remaster", "yquake2", "vkQuake2", "ironwail", "Rednukem", "SurrealEngine"} {
 			apps = append(apps, map[string]any{"id": n, "version": version, "files": []any{map[string]any{"name": n + "-" + version + "-x86_64.AppImage",
 				"kind": "appimage", "size": len(body), "sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(body))), "url": srv.URL + "/f/" + n}}})
 		}
@@ -63,7 +63,7 @@ func TestGetPort(t *testing.T) {
 		return m
 	}
 	o := offers()
-	if len(o) != 4 { // the bridge starts neither the remaster fork nor Unreal
+	if _, ok := o["quake2/vkQuake2"]; !ok || len(o) != 5 { // the bridge starts neither the remaster fork nor Unreal
 		t.Errorf("offers: %v", o)
 	}
 	if y := o["quake2/Yamagi Quake II"]; y.Other != own || y.Have != "" || y.Update() {
@@ -77,7 +77,7 @@ func TestGetPort(t *testing.T) {
 	now := c.Config()
 	want := filepath.Join(home, "Applications", "fps-bridge", "yquake2.AppImage")
 	ps := now.For("quake2").Ports
-	if len(ps) != 2 || ps[0].Path != want || !ps[0].Gyro || ps[1].Flatpak == "" {
+	if len(ps) != 3 || ps[0].Path != want || !ps[0].Gyro || ps[1].Flatpak == "" || ps[2].Name != quake.VkQuake2 {
 		t.Errorf("Quake II's ports: %+v", ps)
 	}
 	if p := now.GamePort("quake2"); p == nil || p.Path != want || now.For("quake2").Port != p.Label() {

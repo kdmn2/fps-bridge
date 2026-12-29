@@ -2,6 +2,7 @@ package quake
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,6 +18,7 @@ import (
 //     folder has one, so it runs in the Quake II folder with its own folder as cddir, relative;
 //   - "+set" takes no value with a space, as in Steam's "Quake 2" (hence the relative path);
 //   - it reads pak0.pak to pak9.pak only (see NumberPaks);
+//   - the AppImage built by Compilation Center starts in a folder of its own (see linksVkQuake2);
 //   - without vsync it crashes on the first frames ("Received signal 11") with Mesa drivers: it
 //     has room for 3 swapchain images and Mesa makes 4 for that mode (1.5.10 and later sources,
 //     vk_renderFinishedSemaphores). With vsync Mesa makes 3.
@@ -65,16 +67,68 @@ func realPath(p string) string {
 // vkQuake2Args puts the port's own folder second in the search path; the Quake II folder is the
 // current folder (see Launch.Command), which is its default basedir. The user's extra arguments
 // come later, so they can turn vsync off again.
-func vkQuake2Args(p Port, baseDir string) []string {
+func vkQuake2Args(p Port, l Launch) []string {
 	args := []string{"+set", "vk_vsync", "1"}
-	rel, err := filepath.Rel(realPath(baseDir), filepath.Dir(realPath(p.Path)))
+	if l.linksVkQuake2(p) {
+		rel, err := filepath.Rel(realPath(l.LinkDir), realPath(l.BaseDir))
+		if err != nil {
+			rel = l.BaseDir
+		}
+		return append(args, "+set", "basedir", quoted(rel), "+set", "cddir", ".")
+	}
+	rel, err := filepath.Rel(realPath(l.BaseDir), filepath.Dir(realPath(p.Path)))
 	if err != nil || rel == "." {
 		return args // the game data was put into the port's own folder
 	}
-	if strings.ContainsAny(rel, " \t") {
-		rel = `"` + rel + `"`
+	return append(args, "+set", "cddir", quoted(rel))
+}
+
+// inFolder is the entry of dir called name in any spelling, "" for none.
+func inFolder(dir, name string) string {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.EqualFold(e.Name(), name) {
+			return filepath.Join(dir, e.Name())
+		}
 	}
-	return append(args, "+set", "cddir", rel)
+	return ""
+}
+
+func quoted(s string) string {
+	if strings.ContainsAny(s, " \t") {
+		return `"` + s + `"`
+	}
+	return s
+}
+
+// linksVkQuake2 reports whether p is Compilation Center's vkQuake2 AppImage. Its start script
+// ignores the current folder: it goes to $VKQUAKE2_DATA (else ~/.config/vkquake), puts links to
+// the game libraries there (baseq2/gamex64.so and the mission packs') and wants a baseq2/pak0.pak.
+// Given the Quake II folder it would write into baseq2, so it gets a folder of the bridge's own
+// (Launch.LinkDir) as cddir, and the Quake II folder as basedir, where the port also writes its
+// saves and settings. basedir is relative because a mod's own gamex64.so is looked for at
+// "<current folder>/<basedir>/<mod>".
+func (l Launch) linksVkQuake2(p Port) bool {
+	return l.LinkDir != "" && p.IsVkQuake2() && strings.HasSuffix(strings.ToLower(p.Path), ".appimage")
+}
+
+// linkVkQuake2 makes dir ready for the AppImage: a link to the pak0.pak of baseDir.
+func linkVkQuake2(dir, baseDir string) error {
+	pak := inFolder(inFolder(baseDir, "baseq2"), "pak0.pak")
+	if pak == "" {
+		return errors.New("no baseq2/pak0.pak in " + baseDir)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "baseq2"), 0o755); err != nil {
+		return err
+	}
+	link := filepath.Join(dir, "baseq2", "pak0.pak")
+	if to, err := os.Readlink(link); err == nil && to == pak {
+		return nil
+	}
+	if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.Symlink(pak, link)
 }
 
 // VkQuake2SaveDir is where the port keeps the saves of the game folder gd (named gamedir). The

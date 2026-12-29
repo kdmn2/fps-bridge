@@ -2,6 +2,7 @@ package quake
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 )
@@ -15,6 +16,7 @@ type Launch struct {
 	StartMap string
 	Extra    string   // extra arguments, split on spaces
 	Settings []string // arguments that run the player's settings for every mod, before Extra
+	LinkDir  string   // folder of the bridge's own for vkQuake2's AppImage (see linkVkQuake2)
 }
 
 func (l Launch) spec() *Spec {
@@ -44,8 +46,17 @@ func (l Launch) Command(p Port) (*exec.Cmd, error) {
 	if prob := p.Problem(); prob != "" {
 		return nil, errors.New(p.Name + ": " + prob)
 	}
+	links := l.linksVkQuake2(p)
+	if links { // before the arguments, which hold the way from there to the base folder
+		if err := linkVkQuake2(l.LinkDir, l.BaseDir); err != nil {
+			return nil, fmt.Errorf("%s: %w", p.Name, err)
+		}
+	}
 	cmd := exec.Command(p.Path, l.ArgsFor(p)...)
 	cmd.Dir = l.BaseDir
+	if links {
+		cmd.Env = append(os.Environ(), "VKQUAKE2_DATA="+l.LinkDir)
+	}
 	if l.spec().ID == "halflife" && p.Name != SteamHalfLife {
 		cmd.Env = append(os.Environ(), "XASH3D_BASEDIR="+l.BaseDir) // Xash3D reads the game folder from here
 	}

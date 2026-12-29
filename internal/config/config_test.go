@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"fps-bridge/internal/quake"
 )
 
 func TestParseEnv(t *testing.T) {
@@ -80,5 +82,21 @@ func TestCloneSharesNoGameSettings(t *testing.T) {
 	b.Settings(GameHalfLife).BaseDir = "/hl"
 	if a.For(GameQuake2).BaseDir != "/q2" || a.For(GameBuild).DataDirs["duke3d"] != "/d" || a.Games[GameHalfLife] != nil {
 		t.Fatalf("clone changed the original: %+v", a.Games)
+	}
+}
+
+func TestVkQuake2MovesToQuake2(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	c := &Config{}
+	c.Settings(GameQuake).Ports = []quake.Port{{Name: "Ironwail", Path: "/x/ironwail"}, {Name: "vkQuake", Path: "/x/vkquake2.AppImage"}}
+	c.Settings(GameQuake).Port = "vkQuake (AppImage)"
+	c.ApplyDefaults()
+	c.ApplyDefaults()
+	q1, q2 := c.For(GameQuake), c.For(GameQuake2)
+	if len(q1.Ports) != 1 || q1.Ports[0].Name != "Ironwail" || q1.Port != "" {
+		t.Errorf("Quake: %+v", q1)
+	}
+	if len(q2.Ports) != 1 || q2.Ports[0] != (quake.Port{Name: quake.VkQuake2, Path: "/x/vkquake2.AppImage"}) {
+		t.Errorf("Quake II: %+v", q2)
 	}
 }

@@ -122,7 +122,7 @@ var Quake2 = Spec{
 	args: func(p Port, l Launch) []string {
 		var args []string
 		if p.IsVkQuake2() {
-			args = vkQuake2Args(p, l.BaseDir)
+			args = vkQuake2Args(p, l)
 		} else if strings.HasPrefix(strings.ToLower(p.Name), "yamagi") {
 			args = append(args, "-datadir", l.BaseDir)
 		} else {
