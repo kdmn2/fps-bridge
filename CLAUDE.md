@@ -70,6 +70,9 @@ frame still draws. `internal/gui/fuzz_test.go` presses at random (several things
 `build-linux.sh` runs it before every build. Longer, in a container with the X11 libraries:
 `FUZZ_FRAMES=60000 FUZZ_SEED=7 go test -race -run RandomPresses ./internal/gui`.
 
+The controller is read from `/dev/input/js*`, which every program gets at once: `gamepad.Away` drops presses while the window is not in
+front (`ui.focusChanged`). Without it a press in another Steam game started a map behind that game (2026-12-29).
+
 ## Gyro (InputPlumber)
 
 `internal/gyro` switches the built-in controls to `ds5` around a game; `ctl.Recorded` (`internal/ctl/rungame.go`) is the only

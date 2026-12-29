@@ -135,13 +135,14 @@ type ui struct {
 	delFiles  widget.Bool
 
 	// self-update
-	upd      *update.Release // newer release offered, nil if none
-	updBusy  bool
-	updDone  int64
-	updErr   string
-	updState string // what the last check for one found, in words
-	updBtn   widget.Clickable
-	laterBtn widget.Clickable
+	upd        *update.Release // newer release offered, nil if none
+	updBusy    bool
+	wasInFront bool // the window had the focus at some time
+	updDone    int64
+	updErr     string
+	updState   string // what the last check for one found, in words
+	updBtn     widget.Clickable
+	laterBtn   widget.Clickable
 
 	pictures map[string]*pictureOp // Play list pictures by file
 	crash    crashState            // the last game, when it failed
@@ -603,12 +604,22 @@ func (u *ui) loop() error {
 		case app.DestroyEvent:
 			u.flush()
 			return e.Err
+		case app.ConfigEvent:
+			u.focusChanged(e.Config.Focused)
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			u.draw(gtx, e.Size, e.Metric.PxPerDp)
 			e.Frame(gtx.Ops)
 		}
 	}
+}
+
+// focusChanged makes the controller leave the window alone while another program is in front, a
+// game started from Steam for one. Until the window has been in front once it counts as being
+// there: a system that never tells must not leave the player without a controller.
+func (u *ui) focusChanged(focused bool) {
+	u.wasInFront = u.wasInFront || focused
+	gamepad.Away(u.wasInFront && !focused)
 }
 
 // draw applies what has happened since the last frame and lays out the next one.

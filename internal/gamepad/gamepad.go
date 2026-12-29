@@ -36,10 +36,17 @@ func Capture(out chan string) {
 	capture.Store(&out)
 }
 
+// away is set while another program is in front.
+var away atomic.Bool
+
+// Away stops everything the controllers do here while another program is in front: they are read
+// straight from the kernel, which sends every press to everybody.
+func Away(on bool) { away.Store(on) }
+
 // captured hands a press to the window that waits for one.
 func captured(name string) bool {
 	c := capture.Load()
-	if c == nil {
+	if c == nil || away.Load() {
 		return false
 	}
 	if name != "" {

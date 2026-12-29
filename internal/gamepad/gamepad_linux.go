@@ -139,6 +139,9 @@ func readGamepad(f *os.File, out chan<- Action) {
 		repeat = t.C
 	}
 	send := func(a Action) {
+		if away.Load() {
+			return // what is held is still followed, so nothing sticks when the window is back
+		}
 		select {
 		case out <- a:
 		default: // the window is busy; drop rather than block
