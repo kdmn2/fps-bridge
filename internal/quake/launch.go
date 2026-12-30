@@ -46,6 +46,11 @@ func (l Launch) Command(p Port) (*exec.Cmd, error) {
 	if prob := p.Problem(); prob != "" {
 		return nil, errors.New(p.Name + ": " + prob)
 	}
+	if l.spec().ID == "halflife" {
+		if err := XashMismatch(p, l.BaseDir, l.Gamedir, hlFolders[l.BaseGame]); err != nil {
+			return nil, err
+		}
+	}
 	links := l.linksVkQuake2(p)
 	if links { // before the arguments, which hold the way from there to the base folder
 		if err := linkVkQuake2(l.LinkDir, l.BaseDir); err != nil {

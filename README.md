@@ -109,6 +109,8 @@ keep working:
 
 A Half-Life mod that comes without a `liblist.gam` (single maps mostly) gets one right before it starts:
 Xash3D says "Couldn't find game directory" without it. It goes when the mod is removed.
+Steam's Half-Life has 32-bit game libraries, so use `xash3d-fwgs-i386.AppImage`: the bridge says so before it
+starts the 64-bit one, and prefers the 32-bit one when it finds ports.
 Quake II mods without a start map on the server start at the first level found in their own files.
 vkQuake2 runs with its own folder as `cddir` and gets `pakN.pak` links for a mod's oddly named paks
 (it reads pak0 to pak9 only). It starts with vsync on, because without it vkQuake2 1.5.10 crashes on

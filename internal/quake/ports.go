@@ -22,7 +22,7 @@ type knownPort struct {
 }
 
 func qport(name, filePattern, flatpak string) knownPort {
-	return knownPort{name, regexp.MustCompile(`^(` + filePattern + `)([-_.]?v?[0-9][-_.0-9a-z]*)?([-_.](anylinux|linux64|linux|x86_64|amd64|x64|64))*(\.appimage|\.x86_64)?$`), flatpak}
+	return knownPort{name, regexp.MustCompile(`^(` + filePattern + `)([-_.]?v?[0-9][-_.0-9a-z]*)?([-_.](anylinux|linux64|linux|x86_64|amd64|x64|64|i386|i686))*(\.appimage|\.x86_64)?$`), flatpak}
 }
 
 // Port is a Quake source port: a program, or a Flatpak run through the flatpak command.
@@ -64,11 +64,15 @@ func (s *Spec) ScanPorts(home string, pathDirs, flatpakRoots []string) []Port {
 	found := map[string]Port{}
 	consider := func(p string) {
 		name := s.portName(p)
-		if _, dup := found[name]; name == "" || dup {
+		was, dup := found[name]
+		if name == "" || dup && !(s.ID == "halflife" && xashAppImage64(was)) {
 			return
 		}
 		if !programExtOK(strings.ToLower(filepath.Base(p))) || runner.ProgramProblem(p) != "" {
 			return
+		}
+		if yes, ok := is64Bit(p); dup && (yes || !ok) {
+			return // only a 32-bit Xash3D is better than the one found: it runs Steam's Half-Life
 		}
 		found[name] = Port{Name: name, Path: p}
 	}

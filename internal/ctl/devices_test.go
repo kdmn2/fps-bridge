@@ -126,3 +126,35 @@ func TestPortKeysMatchTheServer(t *testing.T) {
 		t.Fatal("names")
 	}
 }
+
+// Finding ports puts a 32-bit Xash3D in the place of a 64-bit one that cannot run Steam's Half-Life.
+func TestScanReplacesXash64(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	write := func(p, s string) string {
+		p = filepath.Join(home, p)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(s), 0o755)
+		return p
+	}
+	p64 := write("Downloads/xash3d-fwgs-amd64.appimage", "\x7fELF\x02\x01")
+	p32 := write("Downloads/xash3d-fwgs-i386.AppImage", "\x7fELF\x01\x01")
+	write("hl/valve/cl_dlls/client.so", "x")
+	cfg := &config.Config{}
+	hl := cfg.Settings(config.GameHalfLife)
+	hl.BaseDir, hl.Port = filepath.Join(home, "hl"), "Xash3D FWGS (AppImage)"
+	hl.Ports = []quake.Port{{Name: "Xash3D FWGS", Path: p64, Gyro: true}}
+	c := New(filepath.Join(home, "config.json"), cfg)
+	for i, want := range []int{1, 0} {
+		added, err := c.ScanGamePorts(config.GameHalfLife)
+		if err != nil || len(added) != want {
+			t.Fatalf("scan %d: %v %v", i, added, err)
+		}
+		now := c.Config()
+		if ps := now.For(config.GameHalfLife).Ports; len(ps) != 1 || ps[0] != (quake.Port{Name: "Xash3D FWGS", Path: p32, Gyro: true}) {
+			t.Fatalf("scan %d: %+v", i, ps)
+		}
+	}
+}

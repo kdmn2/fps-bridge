@@ -305,6 +305,14 @@ func (c *Controller) ScanGamePorts(game string) ([]string, error) {
 		for _, k := range kept {
 			dup = dup || (f.Flatpak != "" && f.Flatpak == k.Flatpak) || (f.Path != "" && f.Path == k.Path)
 		}
+		for i := range kept {
+			// A 64-bit Xash3D that cannot run this Half-Life makes way for a build that can.
+			if k := &kept[i]; !dup && game == config.GameHalfLife && f.Path != "" && f.Name == k.Name &&
+				quake.XashMismatch(*k, cfg.For(game).BaseDir) != nil && quake.XashMismatch(f, cfg.For(game).BaseDir) == nil {
+				k.Path, dup = f.Path, true
+				added = append(added, k.Label())
+			}
+		}
 		if !dup {
 			kept = append(kept, f)
 			added = append(added, f.Label())
