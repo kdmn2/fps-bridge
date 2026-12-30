@@ -537,3 +537,24 @@ func (c *Controller) StartPlay(game, id string) error {
 	go cmd.Wait()
 	return nil
 }
+
+// MusicDeclined reports whether the player once answered no to music the server has for a base game.
+func (c *Controller) MusicDeclined() bool {
+	st, err := state.Load(config.DataDir())
+	return err == nil && len(st.NoMusic) > 0
+}
+
+// AskMusicAgain forgets those answers, so the next sync asks again.
+func (c *Controller) AskMusicAgain() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.job.Running {
+		return errors.New("wait until the sync is done")
+	}
+	st, err := state.Load(config.DataDir())
+	if err != nil {
+		return err
+	}
+	st.NoMusic = nil
+	return st.Save()
+}

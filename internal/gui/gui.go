@@ -193,6 +193,7 @@ type ui struct {
 	lPrefix, lArgs, lEnv, lResX, lResY, lMonitor                widget.Editor
 	lBools                                                      [9]widget.Bool
 	setStatus                                                   string
+	noMusic                                                     bool // a base game's music on the server was declined
 }
 
 // newUI is the window's state with what is stored read in, before there is a window.

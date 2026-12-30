@@ -43,6 +43,7 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 		return nil, fmt.Errorf("%s is not a game installed into a mod folder", game)
 	}
 	// Base game files the server offers come first, so a device without the game can use them.
+	d.swaps = &baseSwaps{answered: map[string]bool{}}
 	basedir, err := ensureBaseFiles(ctx, d, game)
 	if err != nil {
 		return nil, err
@@ -86,7 +87,6 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 
 	// Phase 1: metadata, base games, and gamedirs that would clash.
 	bases := &quake.BaseGames{BaseDir: basedir, Spec: spec}
-	d.swaps = &baseSwaps{answered: map[string]bool{}}
 	plans := map[string]*quakePlan{}
 	var quakeIDs []string
 	gamedirOwner := map[string]string{} // lower-case gamedir -> package title

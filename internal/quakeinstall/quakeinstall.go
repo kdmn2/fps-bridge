@@ -295,6 +295,21 @@ func hasPrefixFold(s, prefix string) bool {
 	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }
 
+// Unpack writes the files below s.Root of a ZIP into dir, an empty folder, with the same checks as
+// an install (no path out of dir, no links, MaxTotal) and returns them, slash-separated, sorted.
+func Unpack(s Source, dir string) ([]string, error) {
+	installed, budget := map[string]string{}, MaxTotal
+	if err := extractZip(s, dir, &budget, installed); err != nil {
+		return nil, err
+	}
+	files := make([]string, 0, len(installed))
+	for _, rel := range installed {
+		files = append(files, rel)
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
 func extractZip(s Source, stage string, budget *int64, installed map[string]string) error {
 	zr, err := zip.OpenReader(s.Zip)
 	if err != nil {

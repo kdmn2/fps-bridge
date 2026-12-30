@@ -489,6 +489,21 @@ type BaseGame struct {
 	BaseDir   string         `json:"baseDir"`
 	IdentFile string         `json:"identFile"`
 	Files     []BaseGameFile `json:"files"`
+	// Archives are ZIPs with the game's folder or its music; none from servers before 2026-12-30.
+	Archives []BaseGameArchive `json:"archives"`
+}
+
+// BaseGameArchive is a ZIP whose contents below Root (letter case ignored) go into InstallDir, a
+// folder of the game's install folder ("" = that folder itself).
+type BaseGameArchive struct {
+	FileID     string   `json:"fileId"`
+	Name       string   `json:"name"`
+	Size       int64    `json:"size"`
+	Sha256     string   `json:"sha256"`
+	Root       string   `json:"root"`
+	InstallDir string   `json:"installDir"`
+	Complete   bool     `json:"complete"` // holds the game's IdentFile
+	Music      []string `json:"music"`    // relative to the install folder (id1/music/track02.ogg)
 }
 
 // BaseGameFile is one downloadable file of a base game; Path is relative to the game's install

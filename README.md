@@ -56,6 +56,11 @@ server**. A row of chips filters Play and Get maps to one game; the window wears
   server has one they do, the sync asks. "Download it" puts the server's file in its place, checked by
   SHA-256, and keeps yours beside it as `PAK0.PAK.old`; "Keep mine" changes nothing and skips those
   maps. `fps-bridge sync` in a terminal never asks and never replaces a file.
+- **Whole game folders and music**: the server can also hold a ZIP with a base game's folder (Half-Life's `valve`,
+  Quake's `id1` with its music). A device without the game gets it unpacked, without the saves and `config.cfg` in
+  it, and it is usable only once all of it is there. A game this device already has only ever gets the ZIP's music
+  files, when it has none, and only after you say yes in the window. "No music" is remembered; "Ask me again about
+  the server's music" is on the game's page under Source ports.
 - **Collections** (Get maps): tick the ones to keep on this device. A collection may hold packages of several games;
   each game gets the collections that hold its packages. ▸ (or Right on the controller; Left closes it)
   lists a collection's packages: tick single ones instead of the whole collection. A ticked

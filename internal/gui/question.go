@@ -61,10 +61,10 @@ func (u *ui) syncQuestion(gtx layout.Context) layout.Dimensions {
 						layout.Rigid(u.title(q.Title, 22)), u.gapY(4), layout.Rigid(u.text(q.Text, style{size: 16, color: u.theme.fg})))
 				}), u.gapX(12),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return u.navButton(gtx, zNeed, 0, yes, "Download it", btnPrimary, 0, true)
+					return u.navButton(gtx, zNeed, 0, yes, q.Yes, btnPrimary, 0, true)
 				}), u.gapX(8),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return u.navButton(gtx, zNeed, 1, no, "Keep mine", btnQuiet, 0, true)
+					return u.navButton(gtx, zNeed, 1, no, q.No, btnQuiet, 0, true)
 				}))
 		})
 		paint.FillShape(gtx.Ops, line, clip.Stroke{Path: clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(u.dp(10))).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())

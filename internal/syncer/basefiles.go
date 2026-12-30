@@ -22,6 +22,9 @@ import (
 // once files went there; "" when there is none. Build has its own folder per base game: see
 // ensureBuildBaseFiles.
 //
+// A game can also come as a ZIP with its folder, and with music (see basezip.go); music is offered
+// to a game that has none too, after asking.
+//
 // It only ever adds files: a base game this device already has is left alone, and a file that is
 // already there (letter case ignored) is never replaced, so it never changes a copy of the game
 // the owner installed.
@@ -43,15 +46,34 @@ func ensureBaseFiles(ctx context.Context, d Deps, game string) (string, error) {
 		target = filepath.Join(d.Cfg.LibraryDir, "base", game)
 	}
 	got := false
+	// Quake's and Quake II's ports open lowercase names; Half-Life's look for any spelling.
+	lower := game != config.GameHalfLife
 	for _, g := range mine {
 		if baseGamePresent(game, target, g) {
+			if err := addMusic(ctx, d, target, g, lower); err != nil {
+				if ctx.Err() != nil {
+					return root, err
+				}
+				d.logf("Warning: the music of %s: %v", g.Title, err) // the game works without it
+			}
 			continue
 		}
-		n, err := downloadBaseFiles(ctx, d, target, g, true)
+		unpacked, err := installArchives(ctx, d, target, g, lower)
 		if err != nil {
 			return root, err
 		}
-		got = got || n > 0
+		n := 0
+		if len(g.Files) > 0 {
+			if n, err = downloadBaseFiles(ctx, d, target, g, true); err != nil {
+				return root, err
+			}
+		}
+		if baseGamePresent(game, target, g) {
+			if err := installMusic(ctx, d, target, g, lower); err != nil {
+				return root, err
+			}
+		}
+		got = got || n+unpacked > 0
 	}
 	if root == "" && (got || anyPresent(game, target, mine)) {
 		root = target
@@ -88,8 +110,18 @@ func ensureBuildBaseFiles(ctx context.Context, d Deps) (map[string]string, error
 		if target == "" {
 			target = filepath.Join(d.Cfg.LibraryDir, "base", config.GameBuild, fsutil.SafeName(bg.Slug))
 		}
-		if _, err := downloadBaseFiles(ctx, d, target, g, false); err != nil {
+		if _, err := installArchives(ctx, d, target, g, false); err != nil {
 			return set, err
+		}
+		if len(g.Files) > 0 {
+			if _, err := downloadBaseFiles(ctx, d, target, g, false); err != nil {
+				return set, err
+			}
+		}
+		if findFile(target, bg.File) {
+			if err := installMusic(ctx, d, target, g, false); err != nil {
+				return set, err
+			}
 		}
 		if findFile(target, bg.File) && target != gs.DataDirs[bg.Slug] {
 			set[bg.Slug] = target
@@ -107,7 +139,10 @@ func offeredFor(ctx context.Context, d Deps, game string) []bmm.BaseGame {
 	}
 	var mine []bmm.BaseGame
 	for _, g := range offered {
-		if g.Family == game && len(g.Files) > 0 {
+		if g.Family == game && len(g.Files)+len(g.Archives) > 0 {
+			if g.Title == "" {
+				g.Title = g.Slug
+			}
 			mine = append(mine, g)
 		}
 	}

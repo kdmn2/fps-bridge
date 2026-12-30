@@ -64,7 +64,9 @@ type State struct {
 	Build map[string]BuildPackage `json:"build_packages,omitempty"`
 	// GameSelected are the other games' choices of collections, by family id.
 	GameSelected map[string][]string `json:"game_selected_collections,omitempty"`
-	path         string
+	// NoMusic are the base games' music ZIPs on the server (SHA-256) the player did not want.
+	NoMusic []string `json:"no_music,omitempty"`
+	path    string
 }
 
 func Load(dir string) (*State, error) {

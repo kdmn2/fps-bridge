@@ -190,7 +190,7 @@ async function loadLibrary() {
 function showJob(job) {
   const active = job.running;
   $('sync').disabled = active; $('cancel').hidden = !active;
-  $('ask').hidden = !job.ask; $('asktext').textContent = job.ask ? job.ask.text : '';
+  $('ask').hidden = !job.ask; if (job.ask) { $('asktext').textContent = job.ask.text; $('askyes').textContent = job.ask.yes; $('askno').textContent = job.ask.no; }
   const show = active || job.finished;
   $('log').hidden = !show; $('barwrap').hidden = !show || !job.total;
   if (show) { $('log').textContent = (job.log || []).join('\n'); $('log').scrollTop = 1e9; }

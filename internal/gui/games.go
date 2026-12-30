@@ -389,6 +389,15 @@ func (u *ui) gameDirRows(g string) []setRow {
 			})
 		}})
 	}
+	if u.noMusic {
+		rows = append(rows, u.rowButton("b:music:"+g, "Ask me again about the server's music", func() {
+			if err := u.c.AskMusicAgain(); err != nil {
+				u.setStatus = err.Error()
+				return
+			}
+			u.noMusic, u.setStatus = false, "The next sync asks again."
+		}))
+	}
 	return append(rows,
 		u.rowButton("b:scan:"+g, "Search this device again", func() {
 			added, err := u.c.ScanGamePorts(g)

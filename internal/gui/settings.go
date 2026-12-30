@@ -35,6 +35,7 @@ type gameSet struct {
 
 func (u *ui) loadGameSets() {
 	u.gameSetsLoaded = true
+	u.noMusic = u.c.MusicDeclined()
 	cfg := u.c.Config()
 	for _, g := range config.AllGames {
 		gs := u.gameSet(g)

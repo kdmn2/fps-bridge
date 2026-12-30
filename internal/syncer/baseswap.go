@@ -17,10 +17,12 @@ import (
 )
 
 // BaseQuestion asks whether the server's copy of a base game file may take the place of the one
-// on this device, which is a version the maps do not accept.
+// on this device, which is a version the maps do not accept, or whether its music may be added.
 type BaseQuestion struct {
 	Title string `json:"title"`
 	Text  string `json:"text"`
+	Yes   string `json:"yes"` // the buttons
+	No    string `json:"no"`
 }
 
 func newBaseQuestion(title, file, old string, size int64) BaseQuestion {
@@ -29,6 +31,7 @@ func newBaseQuestion(title, file, old string, size int64) BaseQuestion {
 		Title: "Your " + name + " does not fit these maps",
 		Text: fmt.Sprintf("%s needs another version than the one in %s. The manager has the right one (%s). "+
 			"Yours stays in the same folder as %s.", title, filepath.Dir(file), fmtSize(size), filepath.Base(old)),
+		Yes: "Download it", No: "Keep mine",
 	}
 }
 
