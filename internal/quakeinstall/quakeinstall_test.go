@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"fps-bridge/internal/quake"
 )
 
 type member struct {
@@ -358,5 +360,41 @@ func TestPaksGetTheNameTheEngineFinds(t *testing.T) {
 		if _, err := os.Lstat(filepath.Join(gd, "Pak9.pak")); err == nil {
 			t.Fatal("old name left behind")
 		}
+	}
+}
+
+// The liblist.gam the bridge writes for a map without one goes with the mod, and gives way to a
+// release that has its own.
+func TestOurLiblistIsNotThePlayers(t *testing.T) {
+	base := t.TempDir()
+	o := Options{PackageID: "p", ReleaseID: "1"}
+	bsp := member{name: "Backrooms/valve/maps/backrooms.bsp", body: "map"}
+	src := func(ms ...member) []Source {
+		return []Source{{Zip: writeZip(t, t.TempDir(), "b.zip", ms...), Name: "b.zip", Root: "Backrooms/valve"}}
+	}
+	mod := filepath.Join(base, "backrooms")
+	install := func(ms ...member) {
+		t.Helper()
+		if _, err := Install(base, "backrooms", src(ms...), o); err != nil {
+			t.Fatal(err)
+		}
+		if err := quake.WriteLiblist(mod, "Backrooms", "halflife", "backrooms"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install(bsp)
+	if !quake.IsOurLiblist(filepath.Join(mod, quake.Liblist)) {
+		t.Fatal("no liblist.gam written")
+	}
+	install(bsp, member{name: "Backrooms/valve/liblist.gam", body: "theirs"})
+	if got := strings.Join(tree(t, mod), " "); got != "liblist.gam=theirs maps/backrooms.bsp=map" {
+		t.Fatalf("after the update: %s", got)
+	}
+	install(bsp)
+	if kept, err := Remove(base, "backrooms", "p"); err != nil || len(kept) != 0 {
+		t.Fatalf("removed: %v %v", kept, err)
+	}
+	if _, err := os.Stat(mod); !os.IsNotExist(err) {
+		t.Fatal("the folder stayed")
 	}
 }

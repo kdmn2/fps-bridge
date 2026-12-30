@@ -191,7 +191,8 @@ func (c *Controller) SetGyro(game, label string, on bool) error {
 
 // PrepareGamePlay readies an installed mod for the port that will run it, right before the start:
 // the player's settings for every mod are put into its folder; and vkQuake2 only reads paks named
-// pak0.pak to pak9.pak, so the mod's others get such a name too. Ironwail's saves are put where
+// pak0.pak to pak9.pak, so the mod's others get such a name too. A Half-Life mod without a
+// liblist.gam gets one. Ironwail's saves are put where
 // the installed build reads them. Only folders the bridge installed are touched.
 func PrepareGamePlay(cfg config.Config, st *state.State, game, mod, portID string) error {
 	if game == config.GameQuake {
@@ -211,6 +212,11 @@ func PrepareGamePlay(cfg config.Config, st *state.State, game, mod, portID strin
 	}
 	if err := portset.Apply(*p, filepath.Join(m.BaseDir, m.Gamedir)); err != nil {
 		return fmt.Errorf("your settings for every mod: %w", err)
+	}
+	if game == config.GameHalfLife {
+		if err := quake.WriteLiblist(filepath.Join(m.BaseDir, m.Gamedir), m.Title, m.BaseGame, m.startMap()); err != nil {
+			return fmt.Errorf("the mod's %s: %w", quake.Liblist, err)
+		}
 	}
 	if !p.IsVkQuake2() {
 		return nil

@@ -107,6 +107,8 @@ keep working:
 #   without --map: the map the server names (layout.startMap), else the package's main map when clear, else the menu
 ```
 
+A Half-Life mod that comes without a `liblist.gam` (single maps mostly) gets one right before it starts:
+Xash3D says "Couldn't find game directory" without it. It goes when the mod is removed.
 Quake II mods without a start map on the server start at the first level found in their own files.
 vkQuake2 runs with its own folder as `cddir` and gets `pakN.pak` links for a mod's oddly named paks
 (it reads pak0 to pak9 only). It starts with vsync on, because without it vkQuake2 1.5.10 crashes on

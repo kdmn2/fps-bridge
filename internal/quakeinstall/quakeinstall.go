@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"fps-bridge/internal/fsutil"
+	"fps-bridge/internal/quake"
 )
 
 // Marker is the file in each gamedir the bridge created.
@@ -198,7 +199,7 @@ func Install(basedir, gamedir string, srcs []Source, o Options) ([]string, error
 				return nil
 			}
 			rel = filepath.ToSlash(rel)
-			if !isMarker(rel) && !ours[rel] && !helperLink(p, d, rel, ours) {
+			if !isMarker(rel) && !ours[rel] && !helperLink(p, d, rel, ours) && !(rel == quake.Liblist && quake.IsOurLiblist(p)) {
 				keep = append(keep, rel)
 			}
 			return nil
@@ -408,6 +409,9 @@ func Remove(basedir, gamedir, packageID string) (kept []string, err error) {
 			continue
 		}
 		os.Remove(filepath.Join(target, filepath.FromSlash(path.Clean(n))))
+	}
+	if l := filepath.Join(target, quake.Liblist); quake.IsOurLiblist(l) {
+		os.Remove(l)
 	}
 	// Links quake.NumberPaks made to paks that are gone now.
 	if links, err := filepath.Glob(filepath.Join(strings.NewReplacer(`[`, `\[`, `*`, `\*`, `?`, `\?`).Replace(target), "pak[0-9].pak")); err == nil {
