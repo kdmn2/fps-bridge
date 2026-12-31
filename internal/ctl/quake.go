@@ -15,6 +15,7 @@ import (
 	"fps-bridge/internal/gyro"
 	"fps-bridge/internal/portset"
 	"fps-bridge/internal/quake"
+	"fps-bridge/internal/runner"
 	"fps-bridge/internal/savesync"
 	"fps-bridge/internal/state"
 )
@@ -166,6 +167,14 @@ func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID, home
 // couch-quake starts its ports itself.
 func WantsGyro(cfg config.Config, st *state.State, game, mod, portID string) bool {
 	wants := ""
+	if game == config.GameDoom {
+		m, err := FindDoomMod(st, mod)
+		if err != nil {
+			return false
+		}
+		p, _, err := doomPort(cfg, m, portID)
+		return err == nil && p.Gyro && gyro.Supported(runner.Title(p.Name), "")
+	}
 	if mod != "" {
 		m, err := FindGameMod(st, game, cfg.For(game).BaseDir, mod)
 		if err != nil {
@@ -180,6 +189,14 @@ func WantsGyro(cfg config.Config, st *state.State, game, mod, portID string) boo
 // SetGyro stores whether a game's port (by label) uses the built-in gyro.
 func (c *Controller) SetGyro(game, label string, on bool) error {
 	return c.Update(func(n *config.Config) {
+		if game == config.GameDoom {
+			for i := range n.Ports {
+				if n.Ports[i].DoomView().Label() == label {
+					n.Ports[i].Gyro = on
+				}
+			}
+			return
+		}
 		ps := n.Settings(game).Ports
 		for i := range ps {
 			if ps[i].Label() == label {

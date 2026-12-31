@@ -22,6 +22,7 @@ import (
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/quake"
+	"fps-bridge/internal/runner"
 	"fps-bridge/internal/state"
 )
 
@@ -149,6 +150,10 @@ func targets(cfg *config.Config, st *state.State, game string) []target {
 		}
 		if p.ConfigDir != "" {
 			if cfg.SharedSaves {
+				if runner.IsHelion(p.Name) { // beside its settings
+					add(target{scope: "engine/" + key, root: runner.SettingsDir(expand(p.ConfigDir)), prefix: "savegames/", exts: []string{".hsg"}})
+					continue
+				}
 				add(target{scope: "engine/" + key, root: filepath.Join(expand(p.ConfigDir), "savegames"), prefix: "savegames/"})
 			}
 		}

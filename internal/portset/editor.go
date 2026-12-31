@@ -369,10 +369,19 @@ type Editor struct {
 	kept  kept
 	last  lines  // the config the port wrote last, whichever mod it was
 	title string // that mod
+
+	direct *direct // a port with one settings file for every map, else nil
 }
 
 // Edit opens the settings of p.
 func Edit(cfg *config.Config, st *state.State, game string, p quake.Port, home string) *Editor {
+	if game == config.GameDoom {
+		e := &Editor{Port: p, Scheme: SchemeFor(p), cfg: cfg, st: st, game: game, home: home}
+		if e.direct = openDirect(cfg, p); e.direct == nil {
+			e.Scheme = nil
+		}
+		return e
+	}
 	e := &Editor{Port: p, Scheme: SchemeFor(p), cfg: cfg, st: st, game: game, home: home, kept: load(p)}
 	if src, err := newest(cfg, st, game, p, home); err == nil {
 		if b, err := os.ReadFile(src.path); err == nil {
@@ -383,15 +392,26 @@ func Edit(cfg *config.Config, st *state.State, game string, p quake.Port, home s
 }
 
 // Used says whether the port gets settings from the bridge; From where they were copied from.
-func (e *Editor) Used() bool   { return e.kept.used() }
+func (e *Editor) Used() bool   { return e.direct != nil || e.kept.used() }
 func (e *Editor) From() string { return e.kept.from }
 
 // HasLast reports whether the port has written a config yet.
-func (e *Editor) HasLast() bool { return len(e.last) > 0 }
+func (e *Editor) HasLast() bool {
+	if e.direct != nil {
+		return e.direct.hasKeys()
+	}
+	return len(e.last) > 0
+}
 
 // Value is what a setting is now: the player's choice, else what the port last used, else its
 // default.
 func (e *Editor) Value(s *Setting) string {
+	if e.direct != nil {
+		if v, ok := e.direct.value(s); ok {
+			return v
+		}
+		return s.Default
+	}
 	if v, ok := Loose(e.kept.own).vars()[s.Var]; ok {
 		return v
 	}
@@ -423,6 +443,9 @@ func Same(a, b string) bool {
 
 // Set stores a setting, for every mod or for this device.
 func (e *Editor) Set(s *Setting, value string) error {
+	if e.direct != nil {
+		return e.direct.set(s, value)
+	}
 	if s.Device {
 		e.kept.device = e.kept.device.set(s.Var, value)
 	} else {
@@ -496,6 +519,9 @@ func (e *Editor) allBinds() map[string]string {
 
 // Keys are the keys (or gamepad buttons) that do cmd.
 func (e *Editor) Keys(cmd string, pad bool) []string {
+	if e.direct != nil {
+		return e.direct.shownKeys(cmd, pad)
+	}
 	var out []string
 	for k, c := range e.allBinds() {
 		if strings.EqualFold(c, cmd) && IsPadKey(k) == pad && !strings.HasSuffix(k, "_ALT") {
@@ -509,6 +535,9 @@ func (e *Editor) Keys(cmd string, pad bool) []string {
 // Bind makes key the only one that does cmd, among the keyboard's and mouse's or the gamepad's.
 // It returns the command the key did before, "" for none.
 func (e *Editor) Bind(cmd, key string) (was string, err error) {
+	if e.direct != nil {
+		return e.direct.bind(cmd, normalKey(key))
+	}
 	key = normalKey(key)
 	was = e.allBinds()[key]
 	if strings.EqualFold(was, cmd) {
@@ -524,6 +553,9 @@ func (e *Editor) Bind(cmd, key string) (was string, err error) {
 
 // Clear frees every key that does cmd.
 func (e *Editor) Clear(cmd string, pad bool) error {
+	if e.direct != nil {
+		return e.direct.edit(func() error { e.direct.clear(cmd, pad); return nil })
+	}
 	if err := e.clear(cmd, pad); err != nil {
 		return err
 	}
@@ -551,10 +583,26 @@ func (e *Editor) dropOwnBind(key string) {
 }
 
 // Own is the player's own text.
-func (e *Editor) Own() string { return e.kept.own }
+func (e *Editor) Own() string {
+	if e.direct != nil {
+		return e.direct.own
+	}
+	return e.kept.own
+}
+
+// Ignored lists the player's own lines the bridge does not pass on.
+func (e *Editor) Ignored() []string {
+	if e.direct != nil {
+		return e.direct.ignored()
+	}
+	return Ignored(e.kept.own)
+}
 
 // SetOwn stores it as typed.
 func (e *Editor) SetOwn(text string) error {
+	if e.direct != nil {
+		return e.direct.setOwn(text)
+	}
 	text = strings.TrimRight(strings.ReplaceAll(text, "\r", ""), " \n")
 	if text == e.kept.own {
 		return nil
@@ -563,8 +611,12 @@ func (e *Editor) SetOwn(text string) error {
 	return e.kept.save(e.Port)
 }
 
-// Written lists the kept settings that are not the player's own lines.
+// Written lists the kept settings that are not the player's own lines; for a port with one file, those
+// that differ from its defaults.
 func (e *Editor) Written() []string {
+	if e.direct != nil {
+		return e.direct.differing(e.Scheme)
+	}
 	return append(append([]string{}, e.kept.shared...), e.kept.device...)
 }
 

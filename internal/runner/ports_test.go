@@ -133,3 +133,19 @@ func TestHelionGetsSavedirSwitchAndNoSaveDirKey(t *testing.T) {
 		}
 	})
 }
+
+func TestHelionFolder(t *testing.T) {
+	conf := filepath.Join(t.TempDir(), ".config")
+	for _, n := range []string{"helion", "Helion"} {
+		if got := SettingsDir(filepath.Join(conf, n)); got != filepath.Join(conf, "Helion") {
+			t.Error(got)
+		}
+	}
+	os.MkdirAll(filepath.Join(conf, "helion"), 0o755)
+	if got := SettingsDir(filepath.Join(conf, "Helion")); got != filepath.Join(conf, "helion") {
+		t.Error(got)
+	}
+	if got := SettingsDir("/x/uzdoom"); got != "/x/uzdoom" {
+		t.Error(got)
+	}
+}

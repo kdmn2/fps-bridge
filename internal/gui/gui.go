@@ -33,7 +33,6 @@ import (
 	"fps-bridge/internal/portset"
 	"fps-bridge/internal/runner"
 	"fps-bridge/internal/savesync"
-	"fps-bridge/internal/standalone"
 	"fps-bridge/internal/update"
 )
 
@@ -180,8 +179,6 @@ type ui struct {
 	fields   []*field
 	token    widget.Editor
 	tokenSet bool
-	engines  []runner.Engine // detected in DoomRunnerPlus's options.json
-	engAuto  string          // engine used when none is chosen
 
 	// settings sub-screens
 	portsNav, launchNav, importBtn, scanBtn, addBtn, screenDone widget.Clickable
@@ -487,7 +484,6 @@ func (u *ui) loadSettings() {
 	u.tokenSet = cfg.Token != ""
 	u.savesTok.SetText("")
 	u.savesSet = cfg.SavesToken != ""
-	u.detectEngines()
 }
 
 // saveSettings stores what is typed on the settings screen.
@@ -531,7 +527,6 @@ func (u *ui) saveSettings() error {
 	if len(u.c.Config().Ports) == 0 {
 		u.c.ScanPorts() // nothing to launch with yet: look on this device
 	}
-	u.detectEngines()
 	u.token.SetText("")
 	u.tokenSet = u.c.Config().Token != ""
 	u.savesTok.SetText("")
@@ -569,24 +564,12 @@ func (u *ui) findPorts() {
 	case len(added) == 0:
 		u.setStatus = "No new source ports found on this device."
 	default:
+		for i := range added {
+			added[i] = runner.Title(added[i])
+		}
 		u.setStatus = "Added: " + strings.Join(added, ", ")
 	}
-	u.detectEngines()
-}
-
-// detectEngines lists the source ports that are available on this device, so one can be picked.
-func (u *ui) detectEngines() {
-	u.engines, u.engAuto = nil, ""
-	u.engines = standalone.Engines(u.c.Config())
-	doc := runner.NewDoc("")
-	doc.SetEngines(u.engines)
-	if id, err := doc.PickEngine(""); err == nil {
-		for _, e := range doc.Engines() {
-			if e.ID == id {
-				u.engAuto = e.Name
-			}
-		}
-	}
+	u.play = u.c.PlayItems()
 }
 
 // pending carries state changes made by background goroutines to the UI goroutine.

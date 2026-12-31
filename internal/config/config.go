@@ -167,6 +167,9 @@ func (c Config) For(game string) Quake { return c.settingsOf(game) }
 
 // settingsOf is Settings without creating anything.
 func (c Config) settingsOf(game string) Quake {
+	if game == GameDoom {
+		return c.doomSettings()
+	}
 	if game == GameQuake {
 		return c.Quake
 	}
@@ -187,7 +190,7 @@ func (c Config) PortByID(game, id string) (*quake.Port, error) {
 		if p := c.GamePort(game); p != nil {
 			return p, nil
 		}
-		return nil, fmt.Errorf("no %s source port found; add one in Settings (%s mode)", GameTitle(game), GameTitle(game))
+		return nil, fmt.Errorf("no %s source port found; add one under Source ports, %s", GameTitle(game), GameTitle(game))
 	}
 	for i := range gs.Ports {
 		p := &gs.Ports[i]
@@ -201,6 +204,9 @@ func (c Config) PortByID(game, id string) (*quake.Port, error) {
 	var names []string
 	for _, p := range gs.Ports {
 		names = append(names, p.Label())
+	}
+	if len(names) == 0 {
+		names = []string{"none"}
 	}
 	return nil, fmt.Errorf("no %s port %q; configured: %s", GameTitle(game), id, strings.Join(names, ", "))
 }
@@ -247,12 +253,13 @@ func (c Config) GamePort(game string) *quake.Port {
 type Port struct {
 	Name      string `json:"name"`
 	Path      string `json:"path"`
-	Family    string `json:"family"`     // DoomRunner family: ZDoom, PrBoom, MBF, ChocolateDoom, EDGE, KEX
-	ConfigDir string `json:"config_dir"` // the port's own config/data folder, may be empty
-	Hidden    bool   `json:"hidden"`     // not offered as a launcher in couch-doom
-	Args      string `json:"args"`       // extra command line for presets launched with this port
-	Env       string `json:"env"`        // KEY=VALUE pairs separated by spaces
-	Compat    string `json:"compat"`     // compatibility mode number; empty keeps the preset's own
+	Family    string `json:"family"`         // DoomRunner family: ZDoom, PrBoom, MBF, ChocolateDoom, EDGE, KEX
+	ConfigDir string `json:"config_dir"`     // the port's own config/data folder, may be empty
+	Hidden    bool   `json:"hidden"`         // not offered as a launcher in couch-doom
+	Args      string `json:"args"`           // extra command line for presets launched with this port
+	Env       string `json:"env"`            // KEY=VALUE pairs separated by spaces
+	Compat    string `json:"compat"`         // compatibility mode number; empty keeps the preset's own
+	Gyro      bool   `json:"gyro,omitempty"` // see quake.Port.Gyro
 }
 
 // Launch holds launch settings applied to the launcher files fps-bridge writes. A zero or

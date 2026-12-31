@@ -6,11 +6,11 @@ It is the **client** in a set of three repos:
 | Repo | Path on srubuntu | Role |
 | --- | --- | --- |
 | boomer-map-manager | `~/Projects/doom-wad-manager` | Server: admin UI, read-only launcher API `/api/v1`, writable saves API `/saves/v1` |
-| **fps-bridge** (this) | `~/Projects/doom-bridge` | Client: pulls collections, writes couch-doom presets, unpacks Quake / Quake II / Half-Life mods, downloads Build ZIPs, runs ports, syncs saves |
+| **fps-bridge** (this) | `~/Projects/doom-bridge` | Client: pulls collections, starts Doom maps (and writes couch-doom presets), unpacks Quake / Quake II / Half-Life mods, downloads Build ZIPs, runs ports, syncs saves |
 | quake-mods-server | `~/Projects/quake-mods-site` | **Frozen** (2026-12-18). Replaced by BMM's Quake support plus this bridge. Do not integrate with it |
 
 ```
-boomer-map-manager --/api/v1 (read-only, bearer)--> fps-bridge --> couch-doom presets / Quake gamedirs / ports
+boomer-map-manager --/api/v1 (read-only, bearer)--> fps-bridge --> Doom WADs / Quake gamedirs / ports
                  <--/saves/v1 (read/write, own token)--
 ```
 
@@ -63,8 +63,17 @@ Go 1.26. Releases: `scripts/release.sh vX.Y.Z` (needs `gh` and Docker), which pu
 The new window (sections along the top, `internal/gui/shell.go`, `play.go`, `games.go`, `portpage.go`, `style.go`) and
 the settings editor (`internal/portset`: `scheme.go` knows a port's variables, `editor.go` stores and applies them).
 To support another port, add a `Scheme` with names and defaults checked against its source. Schemes so far: Yamagi
-Quake II 8.70, Ironwail 0.8.2 (no `set` command, reads only 255 characters of arguments, its own gamepad button names). Fonts in
+Quake II 8.70, Ironwail 0.8.2 (no `set` command, reads only 255 characters of arguments, its own gamepad button names), UZDoom 5.1.0-pre, Nugget Doom 6.1.0 and Helion 1.0.0.0-165 (`doom.go`, `helion.go`). Fonts in
 `internal/gui/fonts` are under the SIL OFL.
+
+Doom's three ports have one settings file for every map, so `portset/direct.go` changes that file in place (`Editor.Direct`),
+never while the port runs, with one copy of the original in `port-settings/<port>/before-<file>`. UZDoom: ini, own lines through
+`+exec run.cfg`. Nugget Doom: exits on an unknown switch, so own lines are put into its cfg. Helion: takes an unknown switch
+for a file, has a byte-order mark, lists of commands per key (the AutoMap ones share keys and must stay) and its folder is
+`~/.config/Helion` unless `~/.config/helion` exists (`runner.SettingsDir`; never create the latter).
+
+Doom maps start through `ctl.DoomPlayCommand` (`internal/ctl/doom.go`), from the stored preset, so maps synced by older bridges
+start too; `portlaunch.Doom.Command` has each family's arguments, `runner.NeedsZDoom` finds maps for ZDoom's kind.
 
 A press is handled while the window is being laid out, so it can change the page, port or list that the rest of the same
 frame still draws. `internal/gui/fuzz_test.go` presses at random (several things per frame, ports vanishing, any window size);
@@ -79,8 +88,8 @@ front (`ui.focusChanged`). Without it a press in another Steam game started a ma
 `internal/gyro` switches the built-in controls to `ds5` around a game; `ctl.Recorded` (`internal/ctl/rungame.go`) is the only
 caller, for every game the bridge starts. `gyro.json` in the data folder is the record for putting them back, `games.lock` is held shared by
 every running game. The window is replaced by `play` while a game runs, so it never sees the DualSense. New ports go into
-`gyro.ports` only after their log on a device shows the sensor. Doom is not covered while couch-doom starts it (the user
-means to drop couch-doom): Woof, Nugget Doom, Helion and Nightdive's DOOM + DOOM II have gyro code.
+`gyro.ports` only after their log on a device shows the sensor. The bridge starts Doom ports since v0.25,
+but none is in the list yet: Woof, Nugget Doom, Helion and Nightdive's DOOM + DOOM II have gyro code, UZDoom has none.
 AppImages from `kdmn2/myappimages` bring their own SDL; Ironwail's 2.0.20 has no DualSense gyro, so games with gyro get
 `SDL_DYNAMIC_API=/usr/lib/libSDL2-2.0.so.0` (checked on the Deck: 250 Hz with it, "Gyro sensor not found" without).
 

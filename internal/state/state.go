@@ -12,6 +12,8 @@ import (
 
 // Package is one synced package: its preset and the files it brought.
 type Package struct {
+	Title     string         `json:"title,omitempty"` // "" from bridges up to v0.24: the preset's name
+	Port      string         `json:"port,omitempty"`  // port key the server names for the package
 	ReleaseID string         `json:"release_id"`
 	Preset    map[string]any `json:"preset"`
 	DescKey   string         `json:"desc_key,omitempty"` // file name used in couch-doom descriptions.json

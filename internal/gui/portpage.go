@@ -3,6 +3,7 @@ package gui
 import (
 	"image"
 	"math"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -128,7 +129,9 @@ func (u *ui) portHead(gtx layout.Context) layout.Dimensions {
 	e := u.edit
 	title := config.GameTitle(u.section)
 	sub := "These settings apply to every " + title + " map."
-	if !e.Used() {
+	if e.Direct() {
+		sub += " They are its own: what you change in its menu shows here too."
+	} else if !e.Used() {
 		sub = "Each map keeps its own settings until you change something here."
 	} else if from := e.From(); from != "" {
 		sub += " Started from " + from + "."
@@ -143,16 +146,20 @@ func (u *ui) portHead(gtx layout.Context) layout.Dimensions {
 	for tryBtn.Clicked(gtx) {
 		u.tryPort()
 	}
-	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(u.title(e.Port.Label(), 32)), layout.Rigid(u.note(sub, 15)))
-		}), u.gapX(12),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+	kids := []layout.FlexChild{layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(u.title(e.Port.Label(), 32)), layout.Rigid(u.note(sub, 15)))
+	}), u.gapX(12)}
+	try := 0
+	if !e.Direct() { // one file for every map: there is no last one to copy from
+		try = 1
+		kids = append(kids, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return u.navButton(gtx, zPortHead, 0, copyBtn, "Copy from last map played", btnQuiet, 0, e.HasLast())
-		}), u.gapX(10),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.navButton(gtx, zPortHead, 1, tryBtn, "Try in game", btnPrimary, 0, u.tryItem() != nil && !u.c.Job().Running)
-		}))
+		}), u.gapX(10))
+	}
+	kids = append(kids, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return u.navButton(gtx, zPortHead, try, tryBtn, "Try in game", btnPrimary, 0, u.tryItem() != nil && !u.c.Job().Running)
+	}))
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx, kids...)
 }
 
 // tryItem is what Try in game starts: the map of this game played last, else the first one.
@@ -740,7 +747,7 @@ func (u *ui) keysView(gtx layout.Context) layout.Dimensions {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return pair(gtx, -1) }),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if u.edit.HasLast() || u.edit.Used() {
+			if u.edit.HasLast() || u.edit.Used() && !u.edit.Direct() {
 				return layout.Dimensions{}
 			}
 			return u.inset(0, 24, 8, 0).Layout(gtx, u.text("Start any map once and quit it: the keys the game came with are shown here then.", style{size: 15, color: orange}))
@@ -763,6 +770,9 @@ func (u *ui) keyChip(gtx layout.Context, a portset.Action, pad bool, index int) 
 		switch {
 		case pad && a.Stick:
 			u.setStatus = "Which stick moves is set under Mouse and gamepad, Sticks."
+			if s := u.edit.Scheme; s.StickHelp != "" {
+				u.setStatus = s.StickHelp
+			}
 		case !pad && a.Pad:
 			u.setStatus = a.Name + " needs a gamepad with motion sensors."
 		default:
@@ -846,14 +856,39 @@ func (u *ui) configView(gtx layout.Context) layout.Dimensions {
 			continue
 		}
 		u.dropAsked = false
+		if e.Direct() {
+			if u.said(e.PutBack()); u.setStatus == "" {
+				u.ownText.SetText("")
+				u.setStatus = "The file is what it was before the bridge changed anything."
+			}
+			continue
+		}
 		if u.said(e.Drop()); u.setStatus == "" {
 			u.ownText.SetText("")
 			u.setStatus = "Off. Each map keeps the settings it has now."
 		}
 	}
 	dropText := "Stop using all of these"
+	dropOn := e.Used() || len(e.Written()) > 0
 	if u.dropAsked {
 		dropText = "Press again to remove them"
+	}
+	ownHelp, ownHint := "One setting or key binding per line. They run last, so they win over the tabs.", "set cl_showfps 1"
+	argHint := "For example: +set skill 2"
+	keptTitle, keptHelp, keptNone := "Kept by the bridge", "Read only: from the tabs and your last map.", "Nothing yet."
+	if e.Direct() {
+		at, changed := e.Before()
+		dropOn = changed
+		if dropText = "Put its file back as it was"; changed {
+			dropText += " on " + at.Format("2 Jan 2006")
+		}
+		if u.dropAsked {
+			dropText = "Press again to undo every change since then"
+		}
+		ownHelp, ownHint = e.Scheme.OwnHelp, e.Scheme.OwnHint
+		argHint = "For example: -skill 4"
+		keptTitle, keptHelp = "Changed from the defaults", "Read only, from "+filepath.Base(e.File())+"."
+		keptNone = "Nothing."
 	}
 	mono := func(ed *widget.Editor, hint string, idx int, all bool) layout.Widget {
 		return func(gtx layout.Context) layout.Dimensions {
@@ -885,28 +920,28 @@ func (u *ui) configView(gtx layout.Context) layout.Dimensions {
 			layout.Flexed(3, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(u.title("Your own lines", 19)), u.gapY(4),
-					layout.Rigid(u.note("One setting or key binding per line. They run last, so they win over the tabs.", 15)), u.gapY(8),
-					layout.Flexed(1, mono(&u.ownText, "set cl_showfps 1", 0, true)),
+					layout.Rigid(u.note(ownHelp, 15)), u.gapY(8),
+					layout.Flexed(1, mono(&u.ownText, ownHint, 0, true)),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						ig := portset.Ignored(e.Own())
+						ig := e.Ignored()
 						if len(ig) == 0 {
 							return layout.Dimensions{}
 						}
 						return u.inset(6, 0, 0, 0).Layout(gtx, u.text("Left out, because these are not settings: "+strings.Join(ig, "; "), style{size: 15, color: orange, lines: 2}))
 					}), u.gapY(14),
 					layout.Rigid(u.title("Extra launch arguments, for every "+config.GameTitle(u.section)+" port", 19)), u.gapY(8),
-					layout.Rigid(mono(args, "For example: +set skill 2", 1, false)))
+					layout.Rigid(mono(args, argHint, 1, false)))
 			}), u.gapX(18),
 			layout.Flexed(2, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(u.title("Kept by the bridge", 19)), u.gapY(4),
-					layout.Rigid(u.note("Read only: from the tabs and your last map.", 15)), u.gapY(8),
+					layout.Rigid(u.title(keptTitle, 19)), u.gapY(4),
+					layout.Rigid(u.note(keptHelp, 15)), u.gapY(8),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return u.surface(gtx, u.theme.panel, 8, func(gtx layout.Context) layout.Dimensions {
 							gtx.Constraints.Min = gtx.Constraints.Max
 							return layout.UniformInset(u.dp(14)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								if len(written) == 0 {
-									return layout.NW.Layout(gtx, u.note("Nothing yet.", 15))
+									return layout.NW.Layout(gtx, u.note(keptNone, 15))
 								}
 								return u.list(&u.madeList).Layout(gtx, len(written), func(gtx layout.Context, i int) layout.Dimensions {
 									return u.inset(1, 26, 1, 0).Layout(gtx, u.text(written[i], style{face: faceMono, size: 14, color: muted, lines: 1}))
@@ -916,7 +951,7 @@ func (u *ui) configView(gtx layout.Context) layout.Dimensions {
 					}), u.gapY(14),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.X = gtx.Constraints.Max.X
-						return u.navButton(gtx, zBody, 2, drop, dropText, btnQuiet, 48, e.Used() || len(written) > 0)
+						return u.navButton(gtx, zBody, 2, drop, dropText, btnQuiet, 48, dropOn)
 					}))
 			}))
 	})

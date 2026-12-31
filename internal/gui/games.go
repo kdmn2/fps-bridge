@@ -15,6 +15,7 @@ import (
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/portset"
 	"fps-bridge/internal/quake"
+	"fps-bridge/internal/runner"
 	"fps-bridge/internal/state"
 )
 
@@ -37,12 +38,13 @@ type sideRow struct {
 
 // settingPorts are the ports of g whose settings the bridge handles.
 func (u *ui) settingPorts(g string) []quake.Port {
-	if quake.SpecFor(g) == nil {
+	if quake.SpecFor(g) == nil && g != config.GameDoom {
 		return nil
 	}
 	var out []quake.Port
 	for _, p := range u.c.Config().For(g).Ports {
-		if p.Problem() == "" {
+		// Doom's others have their launch options only, under More ports.
+		if p.Problem() == "" && (g != config.GameDoom || portset.SchemeFor(p) != nil) {
 			out = append(out, p)
 		}
 	}
@@ -170,6 +172,26 @@ func (u *ui) gamesView(gtx layout.Context) layout.Dimensions {
 	)
 }
 
+// sideName is a port's label, without its kind when no other port here has the same name.
+func (u *ui) sideName(r sideRow) string {
+	name, n := "", 0
+	ps := u.settingPorts(r.game)
+	for _, p := range ps {
+		if p.Label() == r.port {
+			name = p.Name
+		}
+	}
+	for _, p := range ps {
+		if p.Name == name {
+			n++
+		}
+	}
+	if n != 1 {
+		return r.port
+	}
+	return name
+}
+
 func (u *ui) sideRow(gtx layout.Context, i int, r sideRow) layout.Dimensions {
 	b := u.clk("side:" + r.game + ":" + r.port)
 	for b.Clicked(gtx) {
@@ -192,7 +214,7 @@ func (u *ui) sideRow(gtx layout.Context, i int, r sideRow) layout.Dimensions {
 			return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
 				if r.port != "" {
-					return u.box(gtx, bg, 8, 46, u.inset(4, 12, 4, 14), u.strong(r.port, 17))
+					return u.box(gtx, bg, 8, 46, u.inset(4, 12, 4, 14), u.strong(u.sideName(r), 17))
 				}
 				return u.box(gtx, bg, 8, 56, u.inset(4, 10, 4, 10), func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -301,13 +323,50 @@ func (u *ui) missingPorts(g string) string {
 			here[config.Slug(o.Port)] = true // it has a row of its own
 		}
 	}
-	var out []string
-	for _, n := range quake.SpecFor(g).PortNames() {
+	var known, out []string
+	if s := quake.SpecFor(g); s != nil {
+		known = s.PortNames()
+	} else {
+		for _, n := range runner.KnownNames() {
+			known = append(known, runner.Title(n))
+		}
+	}
+	for _, n := range known {
 		if !here[config.Slug(n)] {
 			out = append(out, n)
 		}
 	}
 	return strings.Join(out, ", ")
+}
+
+// withSettings puts a button beside a port's row that opens its settings.
+func (u *ui) withSettings(r setRow, g, label string) setRow {
+	pickRow := r.w
+	r.w = func(gtx layout.Context, item int) layout.Dimensions {
+		b := u.clk("ps:" + g + ":" + label)
+		for b.Clicked(gtx) {
+			u.showPort(g, label)
+		}
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return pickRow(gtx, item) }), u.gapX(8),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return u.tapButton(gtx, b, "Settings", btnPrimary, 0, true)
+			}))
+	}
+	return r
+}
+
+func (u *ui) missingRow(g string) []setRow {
+	missing := u.missingPorts(g)
+	if missing == "" {
+		return nil
+	}
+	return []setRow{{w: func(gtx layout.Context, _ int) layout.Dimensions {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return u.dashed(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(u.strong("Not on this device", 17)), layout.Rigid(u.note(missing, 15)))
+		})
+	}}}
 }
 
 func (u *ui) gameDirRows(g string) []setRow {
@@ -365,30 +424,12 @@ func (u *ui) gameDirRows(g string) []setRow {
 		}
 		r := u.rowChoice("p:"+g+":"+label, gs.port == label, label, where, func() { gs.port = label })
 		if usable {
-			pickRow := r.w
-			r.w = func(gtx layout.Context, item int) layout.Dimensions {
-				b := u.clk("ps:" + g + ":" + label)
-				for b.Clicked(gtx) {
-					u.showPort(g, label)
-				}
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return pickRow(gtx, item) }), u.gapX(8),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return u.tapButton(gtx, b, "Settings", btnPrimary, 0, true)
-					}))
-			}
+			r = u.withSettings(r, g, label)
 		}
 		rows = append(rows, r)
 	}
 	rows = append(rows, u.offerRows(g)...)
-	if missing := u.missingPorts(g); missing != "" {
-		rows = append(rows, setRow{w: func(gtx layout.Context, _ int) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return u.dashed(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(u.strong("Not on this device", 17)), layout.Rigid(u.note(missing, 15)))
-			})
-		}})
-	}
+	rows = append(rows, u.missingRow(g)...)
 	if u.noMusic {
 		rows = append(rows, u.rowButton("b:music:"+g, "Ask me again about the server's music", func() {
 			if err := u.c.AskMusicAgain(); err != nil {
@@ -402,6 +443,7 @@ func (u *ui) gameDirRows(g string) []setRow {
 		u.rowButton("b:scan:"+g, "Search this device again", func() {
 			added, err := u.c.ScanGamePorts(g)
 			u.setStatus = scanStatus(title, added, err)
+			u.play = u.c.PlayItems()
 			gs.baseDirs = u.c.GameBaseDirs(g)
 		}),
 		u.rowEditor("Add a port by its path", "/home/deck/Apps/…", &gs.addPath),

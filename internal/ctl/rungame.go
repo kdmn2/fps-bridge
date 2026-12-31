@@ -22,7 +22,7 @@ import (
 //
 // wantGyro, read after command has run, asks for the built-in controls' gyro; nil = never.
 func Recorded(cfg config.Config, rec playlog.Play, command func() (*exec.Cmd, error), wantGyro *bool) func() error {
-	capture := rec.Port != quake.SteamHalfLife && rec.Game != config.GameDoom
+	capture := rec.Port != quake.SteamHalfLife && rec.Port != CouchDoom
 	return func() error {
 		l := playlog.Open(config.DataDir())
 		cmd, err := command()

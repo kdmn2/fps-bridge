@@ -17,7 +17,8 @@ func ProcessRunning(name string) bool {
 		if err != nil {
 			continue
 		}
-		if strings.Contains(strings.ToLower(strings.TrimSpace(string(b))), name) {
+		comm := strings.ToLower(strings.TrimSpace(string(b)))
+		if strings.Contains(comm, name) && !strings.HasSuffix(comm, ".test") { // not the tests of our own packages
 			return true
 		}
 	}

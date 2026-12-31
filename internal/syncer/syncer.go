@@ -76,6 +76,10 @@ func Sync(ctx context.Context, d Deps, selected []string) (*Result, error) {
 		return nil, err
 	}
 	engine, err := doc.PickEngine(d.Cfg.Engine)
+	if err != nil && d.Cfg.Engine != "" {
+		d.logf("The chosen port %s is not on this device; presets for couch-doom use another one", d.Cfg.Engine)
+		engine, err = doc.PickEngine("")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -224,11 +228,10 @@ func Sync(ctx context.Context, d Deps, selected []string) (*Result, error) {
 				warn("couch-doom at %s reads descriptions from %s, but they were written to %s; fix the couch-doom state folder in Settings", exe, st, d.Cfg.CouchDoomStateDir)
 			}
 		}
-	} else {
-		warn("couch-doom state folder is not set; descriptions skipped")
 	}
 
-	{
+	// Without couch-doom on the device nobody reads its launchers.
+	if d.Cfg.CouchDoomStateDir != "" || d.Cfg.CouchDoomPath != "" {
 		if r, err := portlaunch.Update(doc, *d.Cfg, titles); err != nil {
 			warn("couch-doom launchers not updated: %v", err)
 		} else {
@@ -510,6 +513,8 @@ func install(ctx context.Context, d Deps, doc *runner.Doc, engine string, pl *pl
 	doc.FillStorage(preset)
 	doc.InheritDefaults(append(append([]string{}, d.State.Groups...), d.Cfg.Section), preset)
 	return state.Package{
+		Title:     pl.pkg.Title,
+		Port:      pl.pkg.PreferredPort,
 		ReleaseID: m.RootReleaseID,
 		Preset:    preset,
 		DescKey:   key,

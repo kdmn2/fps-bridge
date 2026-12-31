@@ -415,9 +415,7 @@ func (c *Controller) PlayItems() []PlayItem {
 		var items []PlayItem
 		switch g {
 		case config.GameDoom:
-			if p := cfg.CouchDoomPath; p != "" && fsutil.Exists(p) {
-				items = append(items, PlayItem{Game: g, Title: "couch-doom", Sub: "Doom · every synced map, with its preset", Ready: true})
-			}
+			items = doomItems(cfg, st)
 		case config.GameQuake, config.GameQuake2, config.GameHalfLife:
 			title := config.GameTitle(g)
 			if g == config.GameQuake {
@@ -470,7 +468,7 @@ func (c *Controller) PlayItems() []PlayItem {
 		}
 		sort.SliceStable(items, func(i, j int) bool {
 			if (items[i].ID == "") != (items[j].ID == "") {
-				return items[i].ID == "" // the game's own launcher first
+				return (items[i].ID == "") == (g != config.GameDoom) // the game's own launcher first, couch-doom last
 			}
 			return strings.ToLower(items[i].Title) < strings.ToLower(items[j].Title)
 		})

@@ -28,6 +28,8 @@ type Setting struct {
 	Default         string // the port's own
 	Options         []Option
 	Device          bool // of one screen or machine: never copied to another device
+
+	section string // of UZDoom's settings file
 }
 
 // Action is something a key or a button does.
@@ -48,13 +50,24 @@ type Scheme struct {
 	Tabs        []Tab
 	Move, Fight []Action
 	Pad         map[string]string // gamepad buttons this port names differently from Yamagi Quake II; "" for one it cannot bind
+
+	StickHelp        string // where to choose which stick moves, "" = under the setting Sticks
+	OwnHelp, OwnHint string // about the player's own lines, for the ports with one settings file
+
+	direct *layout // the port's one settings file, nil for the ports with one per mod
 }
 
 // SchemeFor is p's scheme, nil for a port whose settings the bridge only passes on.
 func SchemeFor(p quake.Port) *Scheme {
-	switch {
-	case config.Slug(p.Name) == "yamagi-quake-ii":
+	switch key := config.Slug(p.Name); {
+	case key == "yamagi-quake-ii":
 		return &yamagi
+	case key == "uzdoom":
+		return &uzdoom
+	case key == "nugget-doom":
+		return &nugget
+	case key == "helion":
+		return &helion
 	case p.IsIronwail():
 		return &ironwail
 	}
@@ -251,7 +264,8 @@ var keyLabels = map[string]string{
 	"UPARROW": "Up", "DOWNARROW": "Down", "LEFTARROW": "Left", "RIGHTARROW": "Right", "INS": "Insert", "DEL": "Delete",
 	"HOME": "Home", "END": "End", "PGUP": "Page up", "PGDN": "Page down", "SEMICOLON": ";", "QUOTE": "'", ",": "Comma", ".": "Period",
 	"[": "[", "]": "]",
-	"BTN_SOUTH": "A", "BTN_EAST": "B", "BTN_WEST": "X", "BTN_NORTH": "Y", "BTN_BACK": "View", "BTN_GUIDE": "Guide",
+	"BTN_SOUTH": "A", "BTN_EAST": "B", "BTN_WEST": "X", "BTN_NORTH": "Y", "BTN_BACK": "View", "BTN_GUIDE": "Guide", "BTN_START": "Menu",
+	"PADDLE_1": "Paddle 1", "PADDLE_2": "Paddle 2", "PADDLE_3": "Paddle 3", "PADDLE_4": "Paddle 4", "TOUCHPAD": "Touchpad", "TOUCHPAD_IN": "Touchpad press", "MISC1": "Extra button",
 	"SHOULDR_LEFT": "LB", "SHOULDR_RIGHT": "RB", "TRIG_LEFT": "LT", "TRIG_RIGHT": "RT", "STICK_LEFT": "Left stick in", "STICK_RIGHT": "Right stick in",
 	"ABUTTON": "A", "BBUTTON": "B", "XBUTTON": "X", "YBUTTON": "Y", "LSHOULDER": "LB", "RSHOULDER": "RB", "LTRIGGER": "LT", "RTRIGGER": "RT",
 	"LTHUMB": "Left stick in", "RTHUMB": "Right stick in",

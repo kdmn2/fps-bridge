@@ -13,6 +13,12 @@ func PlayOf(st *state.State, game, mod string) playlog.Play {
 		p.Title = config.GameTitle(game)
 		return p
 	}
+	if game == config.GameDoom {
+		if m, err := FindDoomMod(st, mod); err == nil {
+			p.PackageID, p.ReleaseID, p.Title = m.PackageID, m.ReleaseID, m.Title
+		}
+		return p
+	}
 	if game == config.GameBuild {
 		if m, err := FindBuildMod(st, mod); err == nil {
 			p.PackageID, p.ReleaseID, p.Title = m.PackageID, m.ReleaseID, m.Title

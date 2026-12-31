@@ -25,8 +25,8 @@ import (
 // ports are the ports known to read a gyro through SDL, all tried on a Legion Go S. Add one only
 // after that: it must find the DualSense and switch its sensor on.
 //
-// Doom ports with gyro code, for when the bridge starts them itself: Woof (16.0.0), Nugget Doom
-// (6.1.0) and Helion (1.1.0.0), not tried yet.
+// Doom ports with gyro code, not tried yet: Woof (16.0.0), Nugget Doom (6.1.0) and Helion (1.0.0.0).
+// UZDoom has none.
 var ports = map[string]bool{
 	"Ironwail":        true, // 0.8.2: "Gyro sensor enabled at 250 Hz"
 	"vkQuake":         true, // since 1.37; 1.38.0 opens the DualSense but does not mention the sensor

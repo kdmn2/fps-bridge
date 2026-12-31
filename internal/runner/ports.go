@@ -44,7 +44,7 @@ var knownPorts = []knownPort{
 	port("crispy-doom", "ChocolateDoom", `crispy-doom`, ".local/share/crispy-doom"),
 	port("doomretro", "ChocolateDoom", `doomretro`, ".config/doomretro"),
 	port("edge-classic", "EDGE", `edge-classic`, ".local/share/edge-classic"),
-	port("helion", "PrBoom", `helion`, ".config/helion"),
+	port("helion", "PrBoom", `helion`, ".config/Helion"),
 }
 
 // programExt lists the file endings a source port program can have. Folders and file systems
@@ -102,6 +102,43 @@ func ScanPorts(home string, pathDirs []string) []FoundPort {
 	return out
 }
 
+// titles are the names of the known ports as their makers write them. Each has the port's key: its
+// name in lower-case letters, digits and hyphens is the one in knownPorts.
+var titles = map[string]string{
+	"uzdoom": "UZDoom", "gzdoom": "GZDoom", "lzdoom": "LZDoom", "vkdoom": "VKDoom", "zandronum": "Zandronum",
+	"nugget-doom": "Nugget Doom", "woof-doom": "Woof! Doom", "cherry-doom": "Cherry Doom", "eternity": "Eternity",
+	"dsda-doom": "DSDA-Doom", "nyan-doom": "Nyan Doom", "prboom-plus": "PrBoom-plus", "helion": "Helion",
+	"chocolate-doom": "Chocolate Doom", "crispy-doom": "Crispy Doom", "doomretro": "DoomRetro", "edge-classic": "EDGE-Classic",
+}
+
+// Title is a port's name for people, or the name itself.
+func Title(name string) string {
+	if t, ok := titles[strings.ToLower(name)]; ok {
+		return t
+	}
+	return name
+}
+
+// Rank orders the ports as the bridge chooses among them: the ones it has settings for first.
+func Rank(name string) int {
+	order := []string{"uzdoom", "nugget-doom", "helion", "gzdoom", "woof-doom", "dsda-doom"}
+	for i, n := range order {
+		if strings.EqualFold(n, name) {
+			return i
+		}
+	}
+	return len(order)
+}
+
+// KnownNames are the names of the ports the bridge can find by itself.
+func KnownNames() []string {
+	var out []string
+	for _, kp := range knownPorts {
+		out = append(out, kp.Name)
+	}
+	return out
+}
+
 // KnownPort is the Doom port that a program called name is; ok is false for none.
 func KnownPort(home, name string) (p FoundPort, ok bool) {
 	for _, kp := range knownPorts {
@@ -135,6 +172,20 @@ func ConfigDirFor(home, name string) string {
 		}
 	}
 	return ""
+}
+
+// SettingsDir is the folder a port really uses when its settings are said to be in dir. Helion's is
+// ~/.config/Helion, unless there is a ~/.config/helion from its older versions; making that one would
+// hide the player's settings from it.
+func SettingsDir(dir string) string {
+	if !strings.EqualFold(filepath.Base(dir), "helion") {
+		return dir
+	}
+	old := filepath.Join(filepath.Dir(dir), "helion")
+	if _, err := os.Stat(old); err == nil {
+		return old
+	}
+	return filepath.Join(filepath.Dir(dir), "Helion")
 }
 
 // ProgramProblem says why the program at path cannot be started as a source port, or "" if it can.

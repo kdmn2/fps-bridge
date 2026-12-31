@@ -11,6 +11,7 @@ import (
 
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/ctl"
+	"fps-bridge/internal/runner"
 )
 
 // The source ports to download, on each game's page: get one, or bring it up to date.
@@ -47,7 +48,7 @@ func (u *ui) redraw() {
 func (u *ui) updatable() (names []string) {
 	for _, o := range u.offers {
 		if o.Update() {
-			names = append(names, o.Port)
+			names = append(names, offerName(o))
 		}
 	}
 	return names
@@ -109,13 +110,13 @@ func (u *ui) gotPort(o ctl.PortOffer, fetched, size int64, err error) {
 	switch {
 	case errors.Is(err, context.Canceled):
 	case err != nil:
-		u.setStatus = o.Port + " was not downloaded: " + err.Error()
+		u.setStatus = offerName(o) + " was not downloaded: " + err.Error()
 		u.offersAt = time.Time{} // the list may be old
 		u.lookForPorts()
 	case fetched < size:
-		u.setStatus = fmt.Sprintf("%s %s is ready. Downloaded %s of %s.", o.Port, o.Version, fmtBytes(fetched), fmtBytes(size))
+		u.setStatus = fmt.Sprintf("%s %s is ready. Downloaded %s of %s.", offerName(o), o.Version, fmtBytes(fetched), fmtBytes(size))
 	default:
-		u.setStatus = fmt.Sprintf("%s %s is ready.", o.Port, o.Version)
+		u.setStatus = fmt.Sprintf("%s %s is ready.", offerName(o), o.Version)
 	}
 	u.offers = u.c.Compare(u.offers)
 	if err == nil {
@@ -126,19 +127,27 @@ func (u *ui) gotPort(o ctl.PortOffer, fetched, size int64, err error) {
 	}
 }
 
+// offerName is a port's name for people (Doom's are kept in small letters).
+func offerName(o ctl.PortOffer) string {
+	if o.Game == config.GameDoom {
+		return runner.Title(o.Port)
+	}
+	return o.Port
+}
+
 // portChanged lets the open pages follow a port whose program is another one now.
 func (u *ui) portChanged(g string) {
+	u.play = u.c.PlayItems()
 	if g == config.GameDoom {
-		u.detectEngines()
 		if u.screen == screenPorts {
 			u.loadPorts()
 		}
-		return
-	}
-	unsaved := u.fingerprint() != u.stored
-	u.gameSet(g).port = u.c.Config().For(g).Port
-	if !unsaved {
-		u.stored = u.fingerprint()
+	} else {
+		unsaved := u.fingerprint() != u.stored
+		u.gameSet(g).port = u.c.Config().For(g).Port
+		if !unsaved {
+			u.stored = u.fingerprint()
+		}
 	}
 	if u.section == g && u.portLabel != "" {
 		for _, p := range u.settingPorts(g) {
@@ -216,7 +225,7 @@ func (u *ui) offerRow(o ctl.PortOffer) setRow {
 		return u.box(gtx, u.theme.row, 8, 62, u.inset(8, 10, 8, 18), func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(u.strong(o.Port, 17)),
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(u.strong(offerName(o), 17)),
 						layout.Rigid(u.text(sub, style{size: 15, color: c})))
 				}), u.gapX(12),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {

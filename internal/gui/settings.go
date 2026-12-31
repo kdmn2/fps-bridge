@@ -10,6 +10,7 @@ import (
 
 	"fps-bridge/internal/build"
 	"fps-bridge/internal/config"
+	"fps-bridge/internal/portset"
 	"fps-bridge/internal/update"
 )
 
@@ -74,6 +75,7 @@ func (u *ui) storeAll() error {
 				c.HiddenGames = append(c.HiddenGames, g)
 			}
 			if g == config.GameDoom {
+				c.Launch.Args = strings.TrimSpace(gs.args.Text())
 				continue
 			}
 			s := c.Settings(g)
@@ -108,7 +110,7 @@ func (u *ui) sectionState(id string) string {
 	}
 	switch id {
 	case config.GameDoom:
-		if len(cfg.Ports) == 0 {
+		if cfg.GamePort(id) == nil {
 			return "no ports"
 		}
 	case config.GameBuild:
@@ -189,41 +191,54 @@ func (u *ui) rowChoice(key string, on bool, text, sub string, pick func()) setRo
 }
 
 func (u *ui) doomRows() []setRow {
+	g := config.GameDoom
 	f := func(i int) *widget.Editor { return &u.fields[i].editor }
 	fl := func(i int) string { return u.fields[i].label }
-	rows := []setRow{u.gameHead(config.GameDoom)}
-	if len(u.engines) > 0 {
-		rows = append(rows, u.rowLabel("Engine for new presets", muted, 14))
-		cur := strings.TrimSpace(f(1).Text())
-		auto := "Automatic"
-		if u.engAuto != "" {
-			auto += " (" + u.engAuto + ")"
-		}
-		rows = append(rows, u.rowChoice("e:", cur == "", auto, "", func() { f(1).SetText("") }))
-		for _, e := range u.engines {
-			name := e.Name
-			rows = append(rows, u.rowChoice("e:"+name, cur == name, name, e.Family, func() { f(1).SetText(name) }))
-		}
-	} else {
-		rows = append(rows, u.rowEditor(fl(1), u.fields[1].hint, f(1)))
-	}
-	rows = append(rows, u.offerRows(config.GameDoom)...)
-	rows = append(rows,
-		u.rowButton("b:findports", "Find source ports on this device", u.findPorts),
-		u.rowEditor(fl(2), u.fields[2].hint, f(2)),
+	cfg := u.c.Config()
+	rows := []setRow{u.gameHead(g), u.rowHead("Game folder"),
 		u.rowEditor(fl(7), u.fields[7].hint, f(7)),
+		u.rowEditor(fl(2), u.fields[2].hint, f(2)),
+		u.rowHead("Port that starts Doom maps"),
+		u.rowLabel("A map can ask for another one on the server's page. Maps that need ZDoom's features start with UZDoom or its kind.", muted, 15)}
+	cur := strings.TrimSpace(f(1).Text())
+	auto := "The first of the list that works"
+	if p := cfg.GamePort(g); p != nil && cur == "" {
+		auto = "Now " + p.Label()
+	}
+	rows = append(rows, u.rowChoice("e:", cur == "", "Automatic", auto, func() { f(1).SetText("") }))
+	for _, v := range cfg.For(g).Ports {
+		p := cfg.DoomPort(v)
+		if p == nil {
+			continue
+		}
+		name, label, where := p.Name, v.Label(), v.Path
+		usable := v.Problem() == ""
+		if !usable {
+			where = "Not usable: " + v.Problem()
+		}
+		r := u.rowChoice("e:"+name, strings.EqualFold(cur, name), label, where, func() { f(1).SetText(name) })
+		if usable && portset.SchemeFor(v) != nil {
+			r = u.withSettings(r, g, label)
+		}
+		rows = append(rows, r)
+	}
+	rows = append(rows, u.offerRows(g)...)
+	rows = append(rows, u.missingRow(g)...)
+	return append(rows,
+		u.rowButton("b:findports", "Search this device again", u.findPorts),
+		u.rowButton("b:ports", "More about the ports: add one by its path, launch options…", func() { u.portsNav.Click() }),
+		u.rowButton("b:launchset", "Launch settings for every port…", func() { u.launchNav.Click() }),
+		u.rowHead("Saved games"),
 		u.rowEditor(fl(8), u.fields[8].hint, f(8)),
-		u.rowToggle("t:sep", &u.sepSaves.Value, "Keep each map's saved games in its own folder", "applies at the next sync"),
+		u.rowToggle("t:sep", &u.sepSaves.Value, "Keep each map's saved games in its own folder", ""),
+		u.rowHead("couch-doom, if you use it as well"),
 		u.rowEditor(fl(5), "", f(5)),
 		u.rowEditor(fl(6), "", f(6)),
 		u.rowButton("b:launch", "Create couch-doom launcher entries now", u.updateLauncherEntries),
-		u.rowButton("b:ports", "Source ports…", func() { u.portsNav.Click() }),
-		u.rowButton("b:launchset", "Launch settings…", func() { u.launchNav.Click() }),
 		u.rowLabel("One-time import from DoomRunnerPlus:", muted, 14),
 		u.rowEditor(fl(4), "", f(4)),
 		u.rowButton("b:import", "Import ports, IWAD folder and presets", func() { u.importBtn.Click() }),
 	)
-	return rows
 }
 
 func (u *ui) buildRows() []setRow {

@@ -11,6 +11,7 @@ import (
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/quake"
+	"fps-bridge/internal/runner"
 	"fps-bridge/internal/state"
 )
 
@@ -116,7 +117,8 @@ func configTargets(cfg *config.Config, st *state.State, game, home string) []tar
 	if wants(config.GameDoom) {
 		for _, p := range cfg.Ports {
 			if key := config.Slug(p.Name); key != "" && p.ConfigDir != "" {
-				add(target{scope: "engine/" + key, root: expand(p.ConfigDir), exts: configExts})
+				add(target{scope: "engine/" + key, root: runner.SettingsDir(expand(p.ConfigDir)), exts: configExts})
+				add(target{scope: "engine/" + key, root: PortSettingsDir(key), exts: []string{"own.cfg"}})
 			}
 		}
 	}

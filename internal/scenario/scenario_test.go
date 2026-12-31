@@ -46,8 +46,12 @@ type pkg struct {
 	zip                         []byte
 	wantMap                     string // Build: the map Play must start ("" = the menu)
 	dep                         string // id of the package it needs (its files come first)
-	wantArgs                    string // gamedir families: what the launch command must hold
+	wantArgs                    string // gamedir families and Doom: what the launch command must hold
+	port                        string // preferredPort
 }
+
+// doom2 is the IWAD every device has; Doom's is sold, so the server never sends it.
+const doom2 = "IWAD of Doom II"
 
 // baseFile is one file the server offers for a base game (GET /api/v1/basegames).
 type baseFile struct {
@@ -74,6 +78,12 @@ var catalog = []pkg{
 		zip: zipOf(map[string]string{"A/first.map": "MAP", "B/second.map": "MAP"}), wantMap: "B/second.map"},
 	{id: "pkg_blood", family: "build", title: "Blood map", baseGame: "blood", zip: zipOf(map[string]string{"maps/bloodmap.map": "MAP"}),
 		wantMap: "maps/bloodmap.map"},
+	// Doom maps start without couch-doom, which these devices do not have: with the default port, or
+	// the one the server names.
+	{id: "pkg_wad", family: "doom", title: "Doom map", baseGame: "doom2", zip: zipOf(map[string]string{"map.wad": "PWAD", "map.txt": "t"}),
+		wantArgs: "/bin/uzdoom -iwad "},
+	{id: "pkg_boom", family: "doom", title: "Boom map", baseGame: "doom2", port: "nugget-doom", zip: zipOf(map[string]string{"boom.wad": "PWAD"}),
+		wantArgs: "/bin/nugget-doom -iwad "},
 }
 
 // Paths as an owner may upload them: Quake's in capitals, as on a GOG copy.
@@ -113,13 +123,14 @@ func newServer(t *testing.T, offerBaseFiles bool) *server {
 		json.NewEncoder(w).Encode(v)
 	}
 	pkgJSON := func(p pkg) map[string]any {
-		return map[string]any{"packageId": p.id, "family": p.family, "title": p.title, "latestReleaseId": "rel_" + p.id, "baseGame": p.baseGame}
+		return map[string]any{"packageId": p.id, "family": p.family, "title": p.title, "latestReleaseId": "rel_" + p.id, "baseGame": p.baseGame, "preferredPort": p.port}
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/collections", func(w http.ResponseWriter, r *http.Request) {
 		js(w, map[string]any{"items": []any{
 			map[string]any{"collectionId": "col_quake", "family": "quake", "name": "Quake", "packageIds": []string{"pkg_q1", "pkg_roj"}},
 			map[string]any{"collectionId": "col_quake2", "family": "quake2", "name": "Quake II", "packageIds": []string{"pkg_q2"}},
+			map[string]any{"collectionId": "col_doom", "family": "doom", "name": "Doom", "packageIds": []string{"pkg_wad", "pkg_boom"}},
 			map[string]any{"collectionId": "col_build", "family": "build", "name": "Build", "packageIds": []string{"pkg_duke", "pkg_pack", "pkg_blood"}},
 		}})
 	})
@@ -162,6 +173,9 @@ func newServer(t *testing.T, offerBaseFiles bool) *server {
 		iwad := map[string]any{"gameId": p.baseGame, "title": p.baseGame, "commercial": false, "family": p.family}
 		if p.baseGame == "quake" && len(s.trustQuake) > 0 {
 			iwad["trustedSha256"] = s.trustQuake
+		}
+		if p.family == "doom" {
+			iwad["commercial"], iwad["trustedSha256"], file["role"] = true, []string{sum([]byte(doom2))}, "pwad"
 		}
 		m := map[string]any{"rootReleaseId": rel, "family": p.family, "iwad": iwad, "loadOrder": []any{file}}
 		if depFile != nil {
@@ -263,6 +277,13 @@ func newDevice(t *testing.T, srv *server, setup func(home string, cfg *config.Co
 		{Name: "EDuke32", Path: fakePort(t, filepath.Join(bin, "eduke32"))},
 		{Name: "NBlood", Path: fakePort(t, filepath.Join(bin, "nblood"))},
 	}
+	cfg.IWADDir = filepath.Join(home, "iwads")
+	os.MkdirAll(cfg.IWADDir, 0o755)
+	os.WriteFile(filepath.Join(cfg.IWADDir, "DOOM2.WAD"), []byte(doom2), 0o644)
+	cfg.Ports = []config.Port{
+		{Name: "nugget-doom", Family: "MBF", Path: fakePort(t, filepath.Join(bin, "nugget-doom")), ConfigDir: filepath.Join(home, ".local/share/nugget-doom")},
+		{Name: "uzdoom", Family: "ZDoom", Path: fakePort(t, filepath.Join(bin, "uzdoom")), ConfigDir: filepath.Join(home, ".config/uzdoom")},
+	}
 	if setup != nil {
 		setup(home, cfg)
 	}
@@ -336,6 +357,9 @@ func (d *device) saved(t *testing.T) config.Config {
 func (d *device) requireReady(t *testing.T, j ctl.Job) {
 	t.Helper()
 	log := strings.Join(j.Log, "\n")
+	if strings.Contains(log, "couch-doom") {
+		t.Errorf("the sync talks about couch-doom, which is not here:\n%s", log)
+	}
 	if j.Error != "" || j.Synced != len(catalog) || j.Skipped != 0 {
 		t.Fatalf("sync: synced %d, skipped %d, error %q; log:\n%s", j.Synced, j.Skipped, j.Error, log)
 	}
@@ -381,6 +405,23 @@ func (d *device) requireReady(t *testing.T, j ctl.Job) {
 				continue
 			}
 			args = cmd.Args
+		} else if p.family == config.GameDoom {
+			cmd, _, err := ctl.DoomPlayCommand(cfg, st, p.id, "")
+			if err != nil {
+				t.Errorf("%s: %v", p.title, err)
+				continue
+			}
+			args = cmd.Args
+			for _, a := range args[1:] {
+				if strings.HasPrefix(a, "/") && !strings.Contains(a, "/saves/") {
+					if _, err := os.Stat(a); err != nil {
+						t.Errorf("%s: loads %s: %v", p.title, a, err)
+					}
+				}
+			}
+			if !strings.Contains(strings.Join(args, " "), ".wad -save") {
+				t.Errorf("%s: %q", p.title, args)
+			}
 		} else {
 			cmd, _, err := ctl.GamePlayCommand(cfg, st, p.family, p.id, "", d.home, nil)
 			if err != nil {

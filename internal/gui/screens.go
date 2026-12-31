@@ -105,6 +105,7 @@ func (u *ui) saveLaunch() error {
 		ShowFPS: u.lBools[0].Value, PistolStart: u.lBools[1].Value, FastMonsters: u.lBools[2].Value, Respawn: u.lBools[3].Value,
 		Cheats: u.lBools[4].Value, NoMonsters: u.lBools[5].Value, NoMusic: u.lBools[6].Value, NoSFX: u.lBools[7].Value, NoSound: u.lBools[8].Value,
 	}
+	u.gameSet(config.GameDoom).args.SetText(l.Args) // the same, on the ports' pages
 	return u.c.Update(func(c *config.Config) { c.Launch = l })
 }
 

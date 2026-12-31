@@ -3,13 +3,13 @@
 # fps-bridge
 
 Small companion app for the Steam Deck. It pulls the collections you choose from a
-[Boomer Map Manager](https://github.com/kdmn2/boomer-map-manager) server and registers each map as a
-couch-doom preset, so [couch-doom](https://github.com/KrisEnigma/couch-doom) lists
-it. Nothing in couch-doom or the server is modified.
+[Boomer Map Manager](https://github.com/kdmn2/boomer-map-manager) server, starts each map with the right
+source port and keeps the saves in sync. [couch-doom](https://github.com/KrisEnigma/couch-doom) is optional:
+when it is there, it lists the Doom maps too.
 
 ```
-Boomer Map Manager  --/api/v1 (read-only)-->  fps-bridge  --writes-->  launchers/*.json  -->  couch-doom
-                                                  |                    descriptions.json
+Boomer Map Manager  --/api/v1 (read-only)-->  fps-bridge  --starts-->  source ports
+                                                  |                    (couch-doom presets, if it is here)
                                                   +--downloads--> ~/Games/fps-bridge/releases/<id>/
 ```
 
@@ -68,8 +68,8 @@ server**. A row of chips filters Play and Get maps to one game; the window wears
   package of a ticked collection keeps the others ticked one by one. Packages that are in no
   collection on the server are listed under **Other**. Each package row says whether it is on this
   device.
-- **Play**: couch-doom, couch-quake (or plain Quake), and every installed Quake / Quake II / Half-Life mod
-  and Build package. Each entry says which port starts it, or why it cannot start. Play syncs saves before
+- **Play**: every synced Doom map, every installed Quake / Quake II / Half-Life mod and Build package, couch-quake
+  (or plain Quake), and couch-doom if it is here. Each entry says which port starts it, or why it cannot start. Play syncs saves before
   and after and reopens the window when the game closes.
 - **Sync all games** (or **Sync <game>** while filtered) runs each game's sync in turn; a game that cannot sync
   (no game folder set, say) is reported and the others still run.
@@ -77,8 +77,8 @@ server**. A row of chips filters Play and Get maps to one game; the window wears
 **Source ports** lists the games; the open one shows its page and, below its name, its ports. A game's page
 shows or hides the game (hidden games are left out of the library and of syncs), its game folder (found
 folders are offered, and one without the game in it says so; type one to override) and which port starts its maps.
-Build has a data folder per base game instead and lists each game's port order. Doom keeps its launcher
-settings there. Everything saves as it is changed; a text when its field is left.
+Build has a data folder per base game instead and lists each game's port order. Doom keeps its couch-doom
+launcher settings there. Everything saves as it is changed; a text when its field is left.
 
 **Controller, touch, mouse and keyboard** all work. Touch targets are whole rows and big buttons. With a
 controller (read from `/dev/input/js*`; in Game Mode the Steam Input virtual pad is used and the physical one
@@ -162,6 +162,24 @@ in the game's own menu, Play asks whether it is for every map, only for that one
 A package can name its source port on the server; the bridge uses it when it is here, else the usual
 one with a note.
 
+## Doom
+
+The bridge starts Doom maps itself; couch-doom is not needed. Which port a map gets, in this order: the one asked for
+(`--port`), the one its package names on the server, the port chosen on Doom's page under Source ports (Automatic takes
+UZDoom, Nugget Doom, Helion, GZDoom, Woof!, DSDA-Doom, then any other). A map with ZScript, DECORATE, ACS or a ZDoom map
+format goes to UZDoom or its kind when the chosen port is another one, with a note. The launch settings (prefix, pistol
+start and so on) are left out for a port that has no such switch.
+
+**UZDoom, Nugget Doom and Helion have settings pages** with tabs for controls, buttons, picture, sound and game. Unlike
+Quake's ports these have one settings file for every map, so the bridge changes that file in place and shows what the
+game's own menu saved. It refuses while the port runs, keeps the file as it was before its first change, and "Put its file
+back as it was" restores it. Your own lines go into the file at every start (UZDoom runs them instead).
+
+Aiming by tilting is on Nugget Doom's and Helion's pages for a controller with motion sensors; the "Enable gyro" switch
+for the built-in controls is not offered for them yet, because neither was tried on a Legion Go S. UZDoom has no gyro.
+
+`fps-bridge play --game doom --mod <package id or title> [--port nugget-doom]` starts one map.
+
 ## Quake
 
 The same server also holds Quake mods (packages whose `family` is `quake`).
@@ -171,7 +189,7 @@ label, Flatpak ID or program. Flags may come before or after the command. `play`
 gamedir, base game and start map of each installed mod are kept in the state file. couch-quake is looked for
 where couch-doom is (`~/Apps`, `~/Applications`, `~/Games`, `~/Documents`, `~/Downloads`, `~/.local/bin`,
 `~/Desktop`, PATH) as `couch-quake`, `CouchQuake` or an AppImage of either. `fps-bridge play` without
-`--game` (or with `--game doom`) still runs couch-doom as before. For a Steam shortcut, use the launch option
+`--game` (or with `--game doom` and no `--mod`) still runs couch-doom as before. For a Steam shortcut, use the launch option
 `play --game quake --mod <gamedir>`.
 
 **Settings → Quake** keeps its own values: the Quake **game folder** (the folder holding

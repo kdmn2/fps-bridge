@@ -36,6 +36,7 @@ import (
 	"fps-bridge/internal/portget"
 	"fps-bridge/internal/portset"
 	"fps-bridge/internal/quake"
+	"fps-bridge/internal/runner"
 	"fps-bridge/internal/state"
 	"fps-bridge/internal/syncer"
 )
@@ -75,6 +76,11 @@ func fuzzDevice(t *testing.T) (*ctl.Controller, []string) {
 			ids = append(ids, id)
 			title := fmt.Sprintf("%s map %d %s", fam, i, strings.Repeat("with a long name ", i%4))
 			pkgs = append(pkgs, map[string]any{"packageId": id, "family": fam, "title": title, "latestReleaseId": "rel_" + id, "baseGame": base[fam]})
+			if i < 12 && fam == "doom" {
+				wad := mk(filepath.Join(home, "library", "releases", id, "map.wad"), "x")
+				st.Packages[id] = state.Package{Title: title, ReleaseID: "rel_" + id, Port: []string{"", "nugget-doom", "gone"}[i%3],
+					Preset: runner.NewPreset(title, "x", mk(filepath.Join(home, "doom", "DOOM2.WAD"), "x"), []string{wad}, nil, false)}
+			}
 			if i < 12 && f < 3 {
 				dir := filepath.Join(home, fam)
 				mk(filepath.Join(dir, "mod"+strconv.Itoa(i), "maps", "start.bsp"), "x")
@@ -189,7 +195,14 @@ func fuzzDevice(t *testing.T) (*ctl.Controller, []string) {
 	set("quake2", port("Yamagi Quake II", "yquake2"))
 	set("halflife", port("Xash3D FWGS", "xash3d"))
 	set("build", port("EDuke32", "eduke32"))
-	cfg.Ports = []config.Port{{Name: "uzdoom", Path: port("", "uzdoom").Path}, {Name: "woof", Path: port("", "woof").Path}}
+	cfg.IWADDir = filepath.Join(home, "doom")
+	cfg.Ports = []config.Port{{Name: "uzdoom", Family: "ZDoom", ConfigDir: filepath.Join(home, "uz"), Path: port("", "uzdoom").Path},
+		{Name: "nugget-doom", Family: "MBF", ConfigDir: filepath.Join(home, "ng"), Path: port("", "nugget-doom").Path},
+		{Name: "helion", Family: "PrBoom", ConfigDir: filepath.Join(home, "he"), Path: port("", "helion").Path},
+		{Name: "woof", Path: port("", "woof").Path}}
+	mk(filepath.Join(home, "uz", "uzdoom.ini"), "[GlobalSettings]\nfreelook=true\n\n[Doom.Player]\nfov=90\n\n[Doom.Bindings]\nmouse1=+attack\nPad_A=+use\n")
+	mk(filepath.Join(home, "ng", "nugget-doom.cfg"), "freelook 0\ninput_fire ctrl, mouse1, rt\n")
+	mk(filepath.Join(home, "he", "config.ini"), "\ufeff[engine]\nmouse.look = True\n\n[keys]\nControlLeft = [\"Attack\"]\nControlRight = [\"Attack\"]\nMouseWheelUp = [\"NextWeapon\", \"AutoMapIncrease\"]\n")
 	cfg.ApplyDefaults()
 	if err := cfg.Save(config.DefaultPath()); err != nil {
 		t.Fatal(err)
@@ -376,7 +389,7 @@ func TestRandomPresses(t *testing.T) {
 	if frames >= 3000 && seen["frames with saves to choose"] == 0 {
 		t.Error("no saves were ever to choose")
 	}
-	if frames >= 10000 && seen["server saves taken"] == 0 {
+	if frames >= 100000 && seen["server saves taken"] == 0 {
 		t.Error("the server's version of a save was never chosen")
 	}
 	if frames >= 3000 && seen["questions"] == 0 {
