@@ -83,6 +83,21 @@ func TestDoomPortOfAMap(t *testing.T) {
 	}
 }
 
+func TestDoomGyro(t *testing.T) {
+	cfg, st, _ := doomSetup(t)
+	c := New(filepath.Join(t.TempDir(), "config.json"), &cfg)
+	for _, p := range cfg.Ports {
+		if err := c.SetGyro(config.GameDoom, p.DoomView().Label(), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, want := range map[string]bool{"nugget-doom": true, "uzdoom": false} {
+		if got := WantsGyro(c.Config(), st, config.GameDoom, "pkg_plain", id); got != want {
+			t.Errorf("%s: %v", id, got)
+		}
+	}
+}
+
 func TestDoomPlay(t *testing.T) {
 	cfg, st, dir := doomSetup(t)
 	items := doomItems(cfg, st)

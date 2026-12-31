@@ -198,6 +198,27 @@ func TestNuggetFileIsChangedInPlace(t *testing.T) {
 	}
 }
 
+// Nugget Doom comes with tilting off, and then only while a button is held.
+func TestStartTilting(t *testing.T) {
+	e, _, path := directEditor(t, "nugget-doom", "nugget-doom.cfg", nuggetCfg)
+	must(t, e.StartTilting())
+	for _, n := range []string{"gyro_enable", "gyro_button_action"} {
+		if v := e.Value(e.Scheme.Setting(n)); v != "1" || !strings.Contains(text(t, path), n) {
+			t.Errorf("%s is %s", n, v)
+		}
+	}
+	must(t, e.Set(e.Scheme.Setting("gyro_button_action"), "2")) // the player's choice
+	must(t, e.StartTilting())
+	if v := e.Value(e.Scheme.Setting("gyro_button_action")); v != "2" {
+		t.Error("changed what the player chose")
+	}
+	h, _, path := directEditor(t, "helion", "config.ini", helionIni)
+	must(t, h.StartTilting())
+	if text(t, path) != helionIni {
+		t.Error("Helion tilts already")
+	}
+}
+
 func TestDirectWithoutAFile(t *testing.T) {
 	for name, file := range map[string]string{"uzdoom": "uzdoom.ini", "nugget-doom": "nugget-doom.cfg"} {
 		e, _, path := directEditor(t, name, file, "")

@@ -362,6 +362,12 @@ func (u *ui) onGyro() bool {
 
 func (u *ui) setGyro(on bool) {
 	if p := u.gyroPort(); p != nil && p.Gyro != on {
+		if on && u.edit != nil {
+			if err := u.edit.StartTilting(); err != nil {
+				u.said(err)
+				return
+			}
+		}
 		u.said(u.c.SetGyro(u.section, u.portLabel, on))
 	}
 }

@@ -92,9 +92,10 @@ front (`ui.focusChanged`). Without it a press in another Steam game started a ma
 
 `internal/gyro` switches the built-in controls to `ds5` around a game; `ctl.Recorded` (`internal/ctl/rungame.go`) is the only
 caller, for every game the bridge starts. `gyro.json` in the data folder is the record for putting them back, `games.lock` is held shared by
-every running game. The window is replaced by `play` while a game runs, so it never sees the DualSense. New ports go into
-`gyro.ports` only after their log on a device shows the sensor. The bridge starts Doom ports since v0.25,
-but none is in the list yet: Woof, Nugget Doom, Helion and Nightdive's DOOM + DOOM II have gyro code, UZDoom has none.
+every running game. The window is replaced by `play` while a game runs, so it never sees the DualSense. `gyro.ports` are
+the ports that can. Nugget Doom and Helion were added at the user's wish (2026-12-31), checked by their source only; Nugget Doom logs
+nothing about the sensor. It comes with tilting off, so the switch turns that on too (`Editor.StartTilting`). Woof and Nightdive's
+DOOM + DOOM II have gyro code as well, UZDoom has none.
 AppImages from `kdmn2/myappimages` bring their own SDL; Ironwail's 2.0.20 has no DualSense gyro, so games with gyro get
 `SDL_DYNAMIC_API=/usr/lib/libSDL2-2.0.so.0` (checked on the Deck: 250 Hz with it, "Gyro sensor not found" without).
 

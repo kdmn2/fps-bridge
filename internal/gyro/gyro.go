@@ -22,16 +22,16 @@ import (
 	"fps-bridge/internal/fsutil"
 )
 
-// ports are the ports known to read a gyro through SDL, all tried on a Legion Go S. Add one only
-// after that: it must find the DualSense and switch its sensor on.
-//
-// Doom ports with gyro code, not tried yet: Woof (16.0.0), Nugget Doom (6.1.0) and Helion (1.0.0.0).
-// UZDoom has none.
+// ports are the ports known to read a gyro through SDL. Quake's were tried on a Legion Go S; of the
+// Doom ports only the source and the SDL they bring were checked. Woof (16.0.0) has gyro code too,
+// but no settings page. UZDoom has none.
 var ports = map[string]bool{
 	"Ironwail":        true, // 0.8.2: "Gyro sensor enabled at 250 Hz"
 	"vkQuake":         true, // since 1.37; 1.38.0 opens the DualSense but does not mention the sensor
 	"Yamagi Quake II": true, // 8.70: "Sensors enabled: Gyro at 250.00 Hz"
 	"Xash3D FWGS":     true, // 0.21: "Starting gyroscope calibration at 250 data rate"
+	"Nugget Doom":     true, // 6.1.0: SDL 3, not reached by SDL_DYNAMIC_API; brings 3.4.22
+	"Helion":          true, // 1.0.0.0: SDL 2; brings 2.32.10
 }
 
 // Supported reports whether the port called name (its known name, whatever its file is called)

@@ -456,6 +456,21 @@ func (e *Editor) Set(s *Setting, value string) error {
 	return e.kept.save(e.Port)
 }
 
+// StartTilting switches aiming by tilting on in a port that comes with it off. Where it is on
+// already, everything stays as the player has it.
+func (e *Editor) StartTilting() error {
+	if e.Scheme == nil || len(e.Scheme.tilt) == 0 || !Same(e.Value(e.Scheme.Setting(e.Scheme.tilt[0][0])), "0") {
+		return nil
+	}
+	// The switch itself comes last: when a change fails, the next try does all of them again.
+	for i := len(e.Scheme.tilt) - 1; i >= 0; i-- {
+		if err := e.Set(e.Scheme.Setting(e.Scheme.tilt[i][0]), e.Scheme.tilt[i][1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ownTo keeps a line of the player's own from undoing a change made elsewhere.
 func (e *Editor) ownTo(name, value string) {
 	ls := strings.Split(e.kept.own, "\n")

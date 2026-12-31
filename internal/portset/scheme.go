@@ -54,6 +54,10 @@ type Scheme struct {
 	StickHelp        string // where to choose which stick moves, "" = under the setting Sticks
 	OwnHelp, OwnHint string // about the player's own lines, for the ports with one settings file
 
+	// tilt is what a port that comes with tilting off needs to aim that way as soon as it has a gyro:
+	// first the setting that switches it on, then others with the values they get.
+	tilt [][2]string
+
 	direct *layout // the port's one settings file, nil for the ports with one per mod
 }
 

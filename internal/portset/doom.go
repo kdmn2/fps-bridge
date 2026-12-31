@@ -86,6 +86,9 @@ var uzdoom = Scheme{
 // nugget has the names, values and defaults of Nugget Doom 6.1.0 (4aa37e18: the ranges it writes into
 // its settings file, and its menus).
 var nugget = Scheme{
+	// It comes with tilting off, and then only while the left trigger is held or the touchpad touched.
+	// Now that button pauses it, as in the Quake ports.
+	tilt:    [][2]string{{"gyro_enable", "1"}, {"gyro_button_action", "1"}},
 	direct:  &layout{file: "nugget-doom.cfg", keys: nuggetKeys},
 	OwnHelp: "One setting per line, as in its settings file. Put into it at every start.",
 	OwnHint: "weapon_bobbing_pct 25",

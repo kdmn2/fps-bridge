@@ -152,8 +152,8 @@ settings only.
 Steam gives games a virtual Xbox controller without motion sensors. Where the built-in controls are run by
 InputPlumber (SteamOS on the Legion Go S), **Enable gyro** on a port's first tab presents them as a PlayStation
 DualSense while the game runs, and puts them back afterwards (`internal/gyro`). It is off by default, kept per port in
-`config.json` (`"gyro": true`), and offered for Ironwail, vkQuake, Yamagi Quake II and Xash3D, not for their
-Flatpaks. Sensitivity and calibration are the port's own settings. If the switch fails, the game starts without gyro
+`config.json` (`"gyro": true`), and offered for Ironwail, vkQuake, Yamagi Quake II, Xash3D, Nugget Doom and Helion, not
+for their Flatpaks. Sensitivity and calibration are the port's own settings. If the switch fails, the game starts without gyro
 and the window says why; if the bridge is killed during a game, its next start puts the controls back.
 
 After a game the bridge compares the config the port wrote with what it was given. When you changed something
@@ -175,8 +175,9 @@ Quake's ports these have one settings file for every map, so the bridge changes 
 game's own menu saved. It refuses while the port runs, keeps the file as it was before its first change, and "Put its file
 back as it was" restores it. Your own lines go into the file at every start (UZDoom runs them instead).
 
-Aiming by tilting is on Nugget Doom's and Helion's pages for a controller with motion sensors; the "Enable gyro" switch
-for the built-in controls is not offered for them yet, because neither was tried on a Legion Go S. UZDoom has no gyro.
+Nugget Doom and Helion can aim by tilting; "Enable gyro" uses a handheld's built-in controls for it (see above). Nugget
+Doom comes with tilting off, so the switch also turns "Aim by tilting" on and sets the tilt button to Pause. UZDoom has
+no gyro.
 
 `fps-bridge play --game doom --mod <package id or title> [--port nugget-doom]` starts one map.
 
