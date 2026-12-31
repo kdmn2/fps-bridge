@@ -56,3 +56,24 @@ func TestHexenScriptsAreItsOwn(t *testing.T) {
 		}
 	}
 }
+
+// The 2025 re-release's hexen.wad also has the names Deathkings is told by.
+func TestHexenBeforeDeathkings(t *testing.T) {
+	wad := func(lumps ...string) string {
+		b := "IWAD" + string(rune(len(lumps))) + "\x00\x00\x00\x0c\x00\x00\x00"
+		for _, n := range lumps {
+			b += "\x0c\x00\x00\x00\x00\x00\x00\x00" + n + strings.Repeat("\x00", 8-len(n))
+		}
+		p := filepath.Join(t.TempDir(), "x.wad")
+		if err := os.WriteFile(p, []byte(b), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if g := GameOfIWAD(wad("TITLE", "MAP01", "WINNOWR", "MAP60", "CLUS1MSG")); g.Title != "Hexen" {
+		t.Errorf("hexen: %+v", g)
+	}
+	if g := GameOfIWAD(wad("TITLE", "MAP41", "MAP60", "CLUS1MSG")); g.Needs() != "Hexen" {
+		t.Errorf("deathkings: %+v", g)
+	}
+}

@@ -42,8 +42,8 @@ var iwadGames = []struct {
 	{IWADGame{"Chex Quest", engineDeh}, []string{"E1M1", "E4M1", "W94_1", "POSSH0M0"}, nil},
 	{IWADGame{"Strife: Veteran Edition", EngineStrife}, []string{"MAP35", "I_RELB", "FXAA_F"}, nil},
 	{IWADGame{"Strife", EngineStrife}, []string{"MAP33", "ENDSTRF"}, nil},
-	{IWADGame{"Deathkings of the Dark Citadel", EngineHexen}, []string{"TITLE", "MAP60", "CLUS1MSG"}, nil},
 	{IWADGame{"Hexen", EngineHexen}, []string{"TITLE", "MAP01", "WINNOWR"}, nil},
+	{IWADGame{"Deathkings of the Dark Citadel", EngineHexen}, []string{"TITLE", "MAP60", "CLUS1MSG"}, nil}, // after Hexen: the 2025 hexen.wad has these names too
 	{IWADGame{"Blasphemer", EngineHeretic}, []string{"E1M1", "TITLE", "BLASPHEM"}, nil},
 	{IWADGame{"Heretic", EngineHeretic}, []string{"E1M1", "TITLE", "MUS_E1M1"}, nil},
 }
