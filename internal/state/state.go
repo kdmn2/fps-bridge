@@ -16,8 +16,16 @@ type Package struct {
 	Port      string         `json:"port,omitempty"`  // port key the server names for the package
 	ReleaseID string         `json:"release_id"`
 	Preset    map[string]any `json:"preset"`
-	DescKey   string         `json:"desc_key,omitempty"` // file name used in couch-doom descriptions.json
-	Dirs      []string       `json:"dirs"`               // library directories used by this package
+	DescKey   string         `json:"desc_key,omitempty"`  // file name used in couch-doom descriptions.json
+	Dirs      []string       `json:"dirs"`                // library directories used by this package
+	BaseIWAD  string         `json:"base_iwad,omitempty"` // the original's IWAD, when the preset's is an add-on (Deathkings: Hexen's)
+}
+
+// DoomGame is a game on Doom's engine chosen to be played on its own, without a map.
+type DoomGame struct {
+	Title    string `json:"title"`
+	IWAD     string `json:"iwad"`
+	BaseIWAD string `json:"base_iwad,omitempty"` // as in Package
 }
 
 // SaveBase is what the last successful save sync agreed on for one file.
@@ -57,8 +65,9 @@ type State struct {
 	Configs      map[string]SaveBase `json:"configs,omitempty"`
 	ConfigsSpace string              `json:"configs_space,omitempty"`
 	Selected     []string            `json:"selected_collections"`
-	Groups       []string            `json:"groups,omitempty"` // separator titles fps-bridge owns in options.json
-	Packages     map[string]Package  `json:"packages"`         // by packageId
+	Groups       []string            `json:"groups,omitempty"`     // separator titles fps-bridge owns in options.json
+	Packages     map[string]Package  `json:"packages"`             // by packageId
+	DoomGames    map[string]DoomGame `json:"doom_games,omitempty"` // by the server's game slug
 	// Quake mode keeps its own choice of collections and its own installs.
 	QuakeSelected []string                `json:"quake_selected_collections,omitempty"`
 	Quake         map[string]QuakePackage `json:"quake_packages,omitempty"` // by packageId, every gamedir game

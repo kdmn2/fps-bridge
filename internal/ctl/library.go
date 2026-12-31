@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -140,6 +141,10 @@ func (c *Controller) Library(ctx context.Context) ([]LibraryCollection, error) {
 		have = func(game, id string) bool {
 			switch game {
 			case config.GameDoom:
+				if slug, isGame := strings.CutPrefix(id, syncer.GameChoice("")); isGame {
+					_, ok := st.DoomGames[slug]
+					return ok
+				}
 				_, ok := st.Packages[id]
 				return ok
 			case config.GameBuild:
@@ -152,7 +157,49 @@ func (c *Controller) Library(ctx context.Context) ([]LibraryCollection, error) {
 	}
 	out = withItems(out, cols, pkgs, cfg.ShownGames(), have)
 	markMissing(out, pkgs, newBaseFinder(cfg, fsutil.Home()).found)
+	if slices.Contains(cfg.ShownGames(), config.GameDoom) {
+		if games, err := cl.BaseGames(ctx); err == nil { // the maps are worth showing without them
+			out = withGames(out, games, have)
+		}
+	}
 	return out, nil
+}
+
+// withGames adds the "Games" collection: the Doom-engine games the server has an IWAD of, to play
+// without a map.
+func withGames(lib []LibraryCollection, games []bmm.BaseGame, have func(game, id string) bool) []LibraryCollection {
+	col := LibraryCollection{Collection: bmm.Collection{CollectionID: syncer.GamesCollection, Name: "Games",
+		Description: "Doom, Heretic and the like on their own, without a map"}, Games: map[string]int{}}
+	for _, g := range games {
+		if g.Family != config.GameDoom || len(g.Files) == 0 {
+			continue
+		}
+		it := LibraryItem{ID: syncer.GameChoice(g.Slug), Title: g.Title, Game: config.GameDoom}
+		if it.Title == "" {
+			it.Title = g.Slug
+		}
+		it.Downloaded = have(it.Game, it.ID)
+		col.Items = append(col.Items, it)
+	}
+	if len(col.Items) == 0 {
+		return lib
+	}
+	sort.Slice(col.Items, func(i, j int) bool {
+		return strings.ToLower(col.Items[i].Title) < strings.ToLower(col.Items[j].Title)
+	})
+	for _, it := range col.Items {
+		col.PackageIDs = append(col.PackageIDs, it.ID)
+	}
+	col.Games[config.GameDoom] = len(col.Items)
+	return append(lib, col)
+}
+
+// Noun is what the collection holds, for "3 packages".
+func (l LibraryCollection) Noun() string {
+	if l.CollectionID == syncer.GamesCollection {
+		return "game"
+	}
+	return "package"
 }
 
 // withItems lists each collection's packages one by one and adds the "Other" collection: the
@@ -289,7 +336,7 @@ func planGames(selected []string, cols []LibraryCollection, prev func(string) []
 			}
 		}
 		for _, id := range selected {
-			if IsPackageChoice(id) && gameOf[id] == g {
+			if (IsPackageChoice(id) || syncer.IsGameChoice(id)) && gameOf[id] == g {
 				sel = append(sel, id)
 			}
 		}

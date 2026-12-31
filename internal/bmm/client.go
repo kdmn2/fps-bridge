@@ -483,12 +483,15 @@ func (c *cancelCloser) Close() error {
 // BaseGame is a base game the server offers files of (the owner marked it as not sold
 // commercially): GET /api/v1/basegames.
 type BaseGame struct {
-	Slug      string         `json:"slug"`
-	Title     string         `json:"title"`
-	Family    string         `json:"family"`
-	BaseDir   string         `json:"baseDir"`
-	IdentFile string         `json:"identFile"`
-	Files     []BaseGameFile `json:"files"`
+	Slug      string `json:"slug"`
+	Title     string `json:"title"`
+	Family    string `json:"family"`
+	BaseDir   string `json:"baseDir"`
+	IdentFile string `json:"identFile"`
+	// Requires is the game whose IWAD this one needs too (Deathkings: hexen); "" also from servers
+	// before 2026-12-31.
+	Requires string         `json:"requires"`
+	Files    []BaseGameFile `json:"files"`
 	// Archives are ZIPs with the game's folder or its music; none from servers before 2026-12-30.
 	Archives []BaseGameArchive `json:"archives"`
 }

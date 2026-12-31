@@ -40,7 +40,9 @@ var iwadGames = []struct {
 	{IWADGame{"Action Doom 2", engineZDoom}, []string{"MAP01", "AD2LIB"}, nil},
 	{IWADGame{"Chex Quest 3", engineZDoom}, []string{"E1M1", "CYCLA1", "FLMBA1", "MAPINFO"}, nil},
 	{IWADGame{"Chex Quest", engineDeh}, []string{"E1M1", "E4M1", "W94_1", "POSSH0M0"}, nil},
+	{IWADGame{"Strife: Veteran Edition", EngineStrife}, []string{"MAP35", "I_RELB", "FXAA_F"}, nil},
 	{IWADGame{"Strife", EngineStrife}, []string{"MAP33", "ENDSTRF"}, nil},
+	{IWADGame{"Deathkings of the Dark Citadel", EngineHexen}, []string{"TITLE", "MAP60", "CLUS1MSG"}, nil},
 	{IWADGame{"Hexen", EngineHexen}, []string{"TITLE", "MAP01", "WINNOWR"}, nil},
 	{IWADGame{"Blasphemer", EngineHeretic}, []string{"E1M1", "TITLE", "BLASPHEM"}, nil},
 	{IWADGame{"Heretic", EngineHeretic}, []string{"E1M1", "TITLE", "MUS_E1M1"}, nil},
@@ -107,6 +109,17 @@ func gameOfIWAD(file string, size int64) IWADGame {
 // OwnGame reports a game with an engine of its own, which a port without it cannot even start.
 func (g IWADGame) OwnGame() bool {
 	return g.Engine == EngineHeretic || g.Engine == EngineHexen || g.Engine == EngineStrife
+}
+
+// Needs is the title of the game whose IWAD this one needs besides its own, "" for a whole game.
+func (g IWADGame) Needs() string {
+	switch g.Title {
+	case "Deathkings of the Dark Citadel":
+		return "Hexen"
+	case "Strife: Veteran Edition":
+		return "Strife"
+	}
+	return ""
 }
 
 // Plays reports whether a port plays the game.

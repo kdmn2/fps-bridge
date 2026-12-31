@@ -15,6 +15,7 @@ import (
 	"fps-bridge/internal/quake"
 	"fps-bridge/internal/runner"
 	"fps-bridge/internal/state"
+	"fps-bridge/internal/syncer"
 )
 
 // Doom maps are started by the bridge itself. What to load is read from the preset the sync made (it
@@ -23,7 +24,7 @@ import (
 // CouchDoom is the port name of a play that couch-doom ran.
 const CouchDoom = "couch-doom"
 
-// DoomMod is one downloaded Doom package, as Play lists it.
+// DoomMod is one downloaded Doom package, or a game chosen to be played on its own, as Play lists it.
 type DoomMod struct {
 	PackageID string
 	Title     string
@@ -42,6 +43,9 @@ func doomMods(st *state.State) []DoomMod {
 		if m.IWAD, m.Files = runner.PresetFiles(p.Preset); len(m.Files) > 0 {
 			out = append(out, m)
 		}
+	}
+	for slug, g := range st.DoomGames { // played on their own
+		out = append(out, DoomMod{PackageID: syncer.GameChoice(slug), Title: g.Title, IWAD: g.IWAD, Package: state.Package{BaseIWAD: g.BaseIWAD}})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		a, b := strings.ToLower(out[i].Title), strings.ToLower(out[j].Title)
@@ -68,7 +72,11 @@ func FindDoomMod(st *state.State, name string) (DoomMod, error) {
 
 // missing says which of the package's files is gone, nil when all are there.
 func (m DoomMod) missing() error {
-	for _, f := range append([]string{m.IWAD}, m.Files...) {
+	files := append([]string{m.IWAD}, m.Files...)
+	if m.BaseIWAD != "" {
+		files = append(files, m.BaseIWAD)
+	}
+	for _, f := range files {
 		if f == "" || !fsutil.Exists(f) {
 			return fmt.Errorf("%s is not there any more; sync again", filepath.Base(f))
 		}
@@ -154,7 +162,7 @@ func DoomPlayCommand(cfg config.Config, st *state.State, mod, portID string) (*e
 	if err != nil {
 		return nil, "", err
 	}
-	l := portlaunch.Doom{IWAD: m.IWAD, Files: m.Files, Game: runner.GameOfIWAD(m.IWAD), Extra: portset.DirectArgs(&cfg, p.DoomView())}
+	l := portlaunch.Doom{IWAD: m.IWAD, Base: m.BaseIWAD, Files: m.Files, Game: runner.GameOfIWAD(m.IWAD), Extra: portset.DirectArgs(&cfg, p.DoomView())}
 	if !cfg.SharedSaves {
 		l.SaveDir = cfg.SaveDir(m.PackageID, p.Name)
 	}

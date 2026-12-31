@@ -25,6 +25,10 @@ The server repo owns the interface. Read its docs before changing client code th
 Client side, in this repo:
 - `internal/bmm`: HTTP client (`client.go` for `/api/v1`, `saves.go` for `/saves/v1`).
 - `internal/runner/iwadgame.go`: which game an IWAD is and which ports play it (Heretic, Hexen, Strife, Chex Quest, ...).
+  Add-ons that are games (Deathkings, Strife: Veteran Edition; `Needs`) take a second IWAD: UZDoom finds it only through
+  `DOOMWADDIR` (not beside the first one), DSDA-Doom gets the original as the IWAD and the add-on as `-file`.
+- Games played without a map: ids `game_<slug>` in choices and Play, `games` = all of them, `State.DoomGames`; saves in
+  the scope `engine/doom-<slug>`; plays are not reported to the server (no package there).
 - `internal/syncer`: Doom and Quake sync (`quake.go`, `iwads.go`).
 - `internal/quakeinstall`, `internal/unpack`: unpacking Quake ZIPs into `<base folder>/<gamedir>` (archiveRoot, `installDir: "maps"`, safety checks, install marker).
 - `internal/savesync`: saves sync; `internal/portlaunch`, `internal/couchdoom`, `internal/quake`: finding and running ports and launchers.

@@ -3,9 +3,11 @@ package ctl
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"fps-bridge/internal/bmm"
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/runner"
 	"fps-bridge/internal/state"
@@ -152,5 +154,57 @@ func TestDoomPortOfAnotherGame(t *testing.T) {
 	cmd, name, err := DoomPlayCommand(cfg, st, "pkg_plain", "")
 	if err != nil || name != "DSDA-Doom" || !strings.Contains(cmd.String(), "HERETIC.WAD -heretic -file") || strings.Contains(cmd.String(), "-complevel") {
 		t.Errorf("%v %s %v", cmd, name, err)
+	}
+}
+
+func TestDoomGameOnItsOwn(t *testing.T) {
+	cfg, st, dir := doomSetup(t)
+	wad := func(name string, lumps ...string) string {
+		b := "PWAD" + string(rune(len(lumps))) + "\x00\x00\x00\x0c\x00\x00\x00"
+		for _, n := range lumps {
+			b += "\x0c\x00\x00\x00\x00\x00\x00\x00" + n + strings.Repeat("\x00", 8-len(n))
+		}
+		p := filepath.Join(dir, name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(b), 0o644)
+		return p
+	}
+	dd, hexen := wad("a/HEXDD.WAD", "TITLE", "MAP60", "CLUS1MSG"), wad("b/HEXEN.WAD", "TITLE", "MAP01", "WINNOWR")
+	st.DoomGames = map[string]state.DoomGame{"hexdd": {Title: "Deathkings", IWAD: dd, BaseIWAD: hexen}}
+	cfg.Engine = "nugget-doom"
+	cmd, name, err := DoomPlayCommand(cfg, st, "game_hexdd", "")
+	if err != nil || name != "UZDoom" || !strings.Contains(cmd.String(), "-iwad "+dd) || strings.Contains(cmd.String(), "-file") ||
+		!slices.Contains(cmd.Env, "DOOMWADDIR="+filepath.Dir(hexen)) || !strings.Contains(cmd.String(), "game_hexdd") {
+		t.Errorf("%v %v %s %v", cmd, cmd.Env, name, err)
+	}
+	if p := PlayOf(st, config.GameDoom, "game_hexdd"); p.PackageID != "game_hexdd" || p.Title != "Deathkings" {
+		t.Errorf("record: %+v", p)
+	}
+	dsda := filepath.Join(dir, "bin", "dsda-doom")
+	os.WriteFile(dsda, []byte("#!/bin/sh\n"), 0o755)
+	cfg.Ports = []config.Port{{Name: "dsda-doom", Family: "PrBoom", Path: dsda}}
+	if cmd, _, err = DoomPlayCommand(cfg, st, "game_hexdd", ""); err != nil || !strings.Contains(cmd.String(), "-iwad "+hexen+" -hexen -file "+dd) {
+		t.Errorf("DSDA: %v %v", cmd, err)
+	}
+	os.Remove(hexen)
+	if _, _, err = DoomPlayCommand(cfg, st, "game_hexdd", ""); err == nil || !strings.Contains(err.Error(), "HEXEN.WAD is not there") {
+		t.Errorf("original gone: %v", err)
+	}
+}
+
+func TestGamesInTheLibrary(t *testing.T) {
+	lib := withGames([]LibraryCollection{{Collection: bmm.Collection{CollectionID: "c1"}}}, []bmm.BaseGame{
+		{Slug: "hexen", Title: "Hexen", Family: "doom", Files: []bmm.BaseGameFile{{}}}, {Slug: "doom2", Title: "Doom II", Family: "doom", Files: []bmm.BaseGameFile{{}}},
+		{Slug: "id1", Title: "Quake", Family: "quake", Files: []bmm.BaseGameFile{{}}}},
+		func(game, id string) bool { return id == "game_hexen" })
+	if len(lib) != 2 || len(lib[1].Items) != 2 || lib[1].Items[0].ID != "game_doom2" || !lib[1].Items[1].Downloaded || lib[1].Noun() != "game" {
+		t.Fatalf("%+v", lib)
+	}
+	none := func(string) []string { return nil }
+	for _, sel := range []string{"games", "game_hexen"} {
+		pl := planGames([]string{sel}, lib, none, []string{"doom", "quake"}, "")
+		if len(pl) != 1 || pl[0].game != "doom" || len(pl[0].selected) != 1 || pl[0].selected[0] != sel {
+			t.Errorf("%s: %+v", sel, pl)
+		}
 	}
 }

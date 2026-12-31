@@ -343,11 +343,12 @@ func cutLine(s string) string {
 	return s
 }
 
-// Unreported are the finished plays of packages the server has not been told about, oldest first.
+// Unreported are the finished plays of packages the server has not been told about, oldest first. Games
+// played on their own (syncer.GameChoice) are no packages there.
 func (l *Log) Unreported() []Play {
 	var out []Play
 	for _, p := range l.Plays() {
-		if !p.Reported && p.PackageID != "" {
+		if !p.Reported && p.PackageID != "" && !strings.HasPrefix(p.PackageID, "game_") {
 			out = append(out, p)
 		}
 	}

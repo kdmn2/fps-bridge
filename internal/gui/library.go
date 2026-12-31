@@ -506,7 +506,7 @@ func (u *ui) collectionRow(gtx layout.Context, i int, col ctl.LibraryCollection,
 	if u.filter != "" {
 		total = col.Games[u.filter]
 	}
-	sub := fmt.Sprintf("%d package", total)
+	sub := fmt.Sprintf("%d %s", total, col.Noun())
 	if total != 1 {
 		sub += "s"
 	}

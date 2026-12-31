@@ -490,3 +490,61 @@ func TestSyncNeedsPorts(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func testWAD(kind string, lumps ...string) []byte {
+	b := kind + string(rune(len(lumps))) + "\x00\x00\x00\x0c\x00\x00\x00"
+	for _, n := range lumps {
+		b += "\x0c\x00\x00\x00\x00\x00\x00\x00" + n + strings.Repeat("\x00", 8-len(n))
+	}
+	return []byte(b)
+}
+
+// Games chosen on their own bring their IWAD, an add-on its original's too; unticking takes them out.
+func TestGamesOnTheirOwn(t *testing.T) {
+	d, f, dir := setup(t)
+	hexen, hexdd := testWAD("IWAD", "TITLE", "MAP01", "WINNOWR"), testWAD("PWAD", "TITLE", "MAP41", "MAP60", "CLUS1MSG")
+	f.files["gf_h"], f.files["gf_d"] = hexen, hexdd
+	file := func(id, name string, b []byte) []any {
+		return []any{map[string]any{"fileId": id, "path": name, "size": len(b), "sha256": sum(b)}}
+	}
+	add := map[string]any{"slug": "hexdd", "title": "Deathkings", "family": "doom", "requires": "hexen", "files": file("gf_d", "HEXDD.WAD", hexdd)}
+	f.base = []any{add, map[string]any{"slug": "hexen", "title": "Hexen", "family": "doom", "files": file("gf_h", "HEXEN.WAD", hexen)}}
+	var total, got int64
+	d.Total, d.Progress = func(n int64) { total = n }, func(n int64) { got += n }
+	iw := filepath.Join(dir, "iwads")
+	want := state.DoomGame{Title: "Deathkings", IWAD: filepath.Join(iw, "HEXDD.WAD"), BaseIWAD: filepath.Join(iw, "HEXEN.WAD")}
+	res, err := Sync(context.Background(), d, []string{GameChoice("hexdd")})
+	if err != nil || res.Synced != 1 || len(d.State.DoomGames) != 1 || d.State.DoomGames["hexdd"] != want {
+		t.Fatalf("%v %+v %+v", err, res, d.State.DoomGames)
+	}
+	if total != int64(len(hexen)+len(hexdd)) || got != total {
+		t.Errorf("total %d, downloaded %d", total, got)
+	}
+	// A package that names the add-on as its game gets the original too.
+	f.iwad = map[string]any{"gameId": "hexdd", "title": "Deathkings", "trustedSha256": []string{sum(hexdd)}}
+	if res, err = Sync(context.Background(), d, []string{GamesCollection, "c1"}); err != nil || len(d.State.DoomGames) != 2 {
+		t.Fatalf("all games: %v %+v", err, d.State.DoomGames)
+	}
+	if p := d.State.Packages["p1"]; p.BaseIWAD != want.BaseIWAD {
+		t.Errorf("package: %+v", p)
+	}
+	if f.hits["/api/v1/files/gf_h"] != 1 || f.hits["/api/v1/files/gf_d"] != 1 {
+		t.Errorf("downloaded again: %v", f.hits)
+	}
+	// The server lost the add-on's file: what worked stays.
+	f.base = nil
+	if _, err = Sync(context.Background(), d, []string{GameChoice("hexdd")}); err != nil || d.State.DoomGames["hexdd"] != want {
+		t.Errorf("gone from the server: %v %+v", err, d.State.DoomGames)
+	}
+	// Without the original anywhere it is not offered as playable.
+	f.base = []any{add}
+	os.Remove(want.BaseIWAD)
+	d.State.DoomGames = nil
+	if res, err = Sync(context.Background(), d, []string{GameChoice("hexdd")}); err != nil || len(d.State.DoomGames) != 0 ||
+		!strings.Contains(strings.Join(res.Warnings, "\n"), "needs the IWAD of Hexen too") {
+		t.Errorf("no original: %v %+v %+v", err, d.State.DoomGames, res)
+	}
+	if _, err = Sync(context.Background(), d, []string{"c1"}); err != nil || len(d.State.DoomGames) != 0 {
+		t.Errorf("unticked: %v %+v", err, d.State.DoomGames)
+	}
+}

@@ -16,6 +16,7 @@ import (
 // Doom is one start of a Doom port by the bridge itself, without a frontend.
 type Doom struct {
 	IWAD    string
+	Base    string // the original's IWAD, when IWAD is an add-on that needs it (Game.Needs)
 	Game    runner.IWADGame
 	Files   []string // in load order; .deh and .bex among them become patches
 	SaveDir string   // "" = the port's own
@@ -30,8 +31,12 @@ func (d Doom) Command(cfg config.Config, p config.Port) (*exec.Cmd, error) {
 	}
 	l, helion := cfg.Launch, runner.IsHelion(p.Name)
 	zdoom, mbf := strings.EqualFold(p.Family, "ZDoom"), strings.EqualFold(p.Family, "MBF")
-	args := append([]string{"-iwad", d.IWAD}, d.Game.GameArgs(p.Name)...)
+	iwad := d.IWAD
 	var files, patches []string
+	if d.Base != "" && !zdoom { // DSDA-Doom takes Deathkings as a file on top of Hexen
+		iwad, files = d.Base, []string{d.IWAD}
+	}
+	args := append([]string{"-iwad", iwad}, d.Game.GameArgs(p.Name)...)
 	for _, f := range d.Files {
 		switch strings.ToLower(filepath.Ext(f)) {
 		case ".deh", ".bex":
@@ -86,6 +91,12 @@ func (d Doom) Command(cfg config.Config, p config.Port) (*exec.Cmd, error) {
 	env := config.ParseEnv(l.Env)
 	for k, v := range config.ParseEnv(p.Env) {
 		env[k] = v
+	}
+	if d.Base != "" && zdoom {
+		// ZDoom takes the add-on as the IWAD and looks for the original in its search folders only,
+		// not beside it.
+		env["DOOMWADDIR"] = filepath.Dir(d.Base)
+		cmd.Dir = filepath.Dir(d.Base)
 	}
 	if len(env) > 0 {
 		var set []string

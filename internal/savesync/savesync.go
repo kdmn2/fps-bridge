@@ -163,6 +163,11 @@ func targets(cfg *config.Config, st *state.State, game string) []target {
 		for _, id := range pkgIDs {
 			add(target{scope: "package/" + id, root: cfg.SaveDir(id, p.Name), prefix: key + "/"})
 		}
+		for slug := range st.DoomGames {
+			if scope := config.GameDoom + "-" + slug; len(scope) <= 40 { // what the server takes
+				add(target{scope: "engine/" + scope, root: cfg.SaveDir("game_"+slug, p.Name), prefix: key + "/"})
+			}
+		}
 	}
 	if game != "" && game != config.GameDoom {
 		out = nil
@@ -551,6 +556,9 @@ func scopeTitle(st *state.State, scope string) string {
 			return t
 		}
 		return id
+	}
+	if slug, ok := strings.CutPrefix(id, config.GameDoom+"-"); ok && st.DoomGames[slug].Title != "" {
+		return st.DoomGames[slug].Title
 	}
 	for _, g := range []string{config.GameQuake2, config.GameQuake, config.GameHalfLife} {
 		if folder, ok := strings.CutPrefix(id, g+"-"); ok {

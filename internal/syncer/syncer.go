@@ -135,6 +135,15 @@ func Sync(ctx context.Context, d Deps, selected []string) (*Result, error) {
 			}
 		}
 	}
+	games := iwads.chosen(ctx, selected)
+	for _, slug := range games {
+		for _, f := range iwads.lacking(ctx, slug) {
+			if !counted[f.FileID] {
+				counted[f.FileID] = true
+				total += f.Size
+			}
+		}
+	}
 	if d.Total != nil {
 		d.Total(total)
 	}
@@ -170,6 +179,20 @@ func Sync(ctx context.Context, d Deps, selected []string) (*Result, error) {
 		}
 		newPkgs[id] = sp
 		presetOf[id] = sp.Preset
+		res.Synced++
+	}
+	newGames := map[string]state.DoomGame{}
+	for _, slug := range games {
+		g, err := iwads.game(ctx, slug)
+		if err != nil {
+			warn("%v", err)
+			res.Skipped++
+			if prior, ok := d.State.DoomGames[slug]; ok { // keep what worked before
+				newGames[slug] = prior
+			}
+			continue
+		}
+		newGames[slug] = g
 		res.Synced++
 	}
 	if ctx.Err() != nil {
@@ -269,6 +292,7 @@ func Sync(ctx context.Context, d Deps, selected []string) (*Result, error) {
 
 	d.State.Selected = selected
 	d.State.Packages = newPkgs
+	d.State.DoomGames = newGames
 	if err := d.State.Save(); err != nil {
 		return res, fmt.Errorf("saving state: %w", err)
 	}
@@ -374,6 +398,18 @@ const OtherGroup = "Other"
 // start "pkg_") rather than a collection.
 func IsPackageChoice(id string) bool { return strings.HasPrefix(id, "pkg_") }
 
+// GamesCollection stands, in a choice, for every Doom-engine game the server has an IWAD of, to be
+// played without a map; a single one is chosen by its GameChoice.
+const GamesCollection = "games"
+
+const gamePrefix = "game_"
+
+// GameChoice is the entry of a choice for one game, by the server's slug; it is also its id in Play.
+func GameChoice(slug string) string { return gamePrefix + slug }
+
+// IsGameChoice reports whether an entry of a choice is a single game.
+func IsGameChoice(id string) bool { return strings.HasPrefix(id, gamePrefix) }
+
 // selectedPackages lists the package IDs of a choice of game, each once, with the name of the
 // group it shows in: the first chosen collection holding it, for a package chosen on its own the
 // first collection on the server holding it, else OtherGroup. A choice holds collection ids,
@@ -408,7 +444,7 @@ func selectedPackages(ctx context.Context, d Deps, game string, selected []strin
 	// Whole collections first, so a package also chosen on its own keeps the chosen
 	// collection's group.
 	for _, id := range selected {
-		if IsPackageChoice(id) {
+		if IsPackageChoice(id) || IsGameChoice(id) || id == GamesCollection {
 			continue
 		}
 		if id == OtherCollection {
@@ -501,8 +537,15 @@ func install(ctx context.Context, d Deps, doc *runner.Doc, iwads *iwadIndex, eng
 		iwad = p
 	}
 	game := runner.GameOfIWAD(iwad)
-	if m.Iwad != nil && game.Engine == runner.EngineStrife {
-		iwads.voices(ctx, m.Iwad.GameID, iwad)
+	base := ""
+	if m.Iwad != nil {
+		var err error
+		if base, err = iwads.original(ctx, m.Iwad.GameID, iwad); err != nil {
+			return state.Package{}, err
+		}
+		if game.Engine == runner.EngineStrife {
+			iwads.voices(ctx, m.Iwad.GameID, iwad)
+		}
 	}
 	engine = doc.EngineFor(engine, game)
 	name := pl.pkg.Title
@@ -538,6 +581,7 @@ func install(ctx context.Context, d Deps, doc *runner.Doc, iwads *iwadIndex, eng
 		Preset:    preset,
 		DescKey:   key,
 		Dirs:      dirList,
+		BaseIWAD:  base,
 	}, nil
 }
 

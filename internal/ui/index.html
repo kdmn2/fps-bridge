@@ -148,7 +148,7 @@ function renderCols() {
     const note = miss.length ? `<br><span class="warn">Missing base game: ${esc(miss.join(', '))}. Those packages are skipped until it is found.</span>` : '';
     const isOpen = open.has(c.id);
     let h = `<div class="colrow"><label class="row"><input type="checkbox" data-col="${ci}" ${whole || some ? 'checked' : ''}>
-      <span class="grow"><strong>${esc(c.name)}</strong><br><span class="mut">${n} package${n == 1 ? '' : 's'}${!whole && some ? ` · ${some} chosen` : ''}${here ? ` · ${here} on this device` : ''}${c.description ? ' · ' + esc(c.description) : ''}</span>${note}</span>
+      <span class="grow"><strong>${esc(c.name)}</strong><br><span class="mut">${n} ${c.id === 'games' ? 'game' : 'package'}${n == 1 ? '' : 's'}${!whole && some ? ` · ${some} chosen` : ''}${here ? ` · ${here} on this device` : ''}${c.description ? ' · ' + esc(c.description) : ''}</span>${note}</span>
       <span class="badges">${games.map(badge).join('')}</span></label>` +
       (items.length ? `<button data-open="${ci}" aria-expanded="${isOpen}" aria-label="${isOpen ? 'Hide' : 'List'} the packages of ${esc(c.name)}">${isOpen ? '▾' : '▸'}</button>` : '') + `</div>`;
     if (isOpen) h += `<div class="items">` + items.map(p => {
