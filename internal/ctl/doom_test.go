@@ -115,3 +115,42 @@ func TestDoomPlay(t *testing.T) {
 		}
 	}
 }
+
+func TestDoomPortOfAnotherGame(t *testing.T) {
+	cfg, st, dir := doomSetup(t)
+	lumps := func(names ...string) string {
+		b := "IWAD" + string(rune(len(names))) + "\x00\x00\x00\x0c\x00\x00\x00"
+		for _, n := range names {
+			b += "\x0c\x00\x00\x00\x00\x00\x00\x00" + n + strings.Repeat("\x00", 8-len(n))
+		}
+		return b
+	}
+	m := DoomMod{Title: "Her", IWAD: filepath.Join(dir, "HERETIC.WAD"), Files: []string{filepath.Join(dir, "Plain.wad")}}
+	os.WriteFile(m.IWAD, []byte(lumps("E1M1", "TITLE", "MUS_E1M1")), 0o644)
+	cfg.Engine = "nugget-doom"
+	p, note, err := doomPort(cfg, m, "")
+	if err != nil || p.Name != "uzdoom" || note != "Heretic, which Nugget Doom does not play" {
+		t.Errorf("%+v %q %v", p, note, err)
+	}
+	if _, _, err = doomPort(cfg, m, "nugget-doom"); err == nil || !strings.Contains(err.Error(), "Nugget Doom does not play Heretic") {
+		t.Errorf("asked for: %v", err)
+	}
+	m.Port = "nugget-doom" // the server's choice does not play it either
+	if p, _, err = doomPort(cfg, m, ""); err != nil || p.Name != "uzdoom" {
+		t.Errorf("%+v %v", p, err)
+	}
+	cfg.Ports = cfg.Ports[:2]
+	if _, _, err = doomPort(cfg, m, ""); err == nil || !strings.Contains(err.Error(), "none of the source ports here plays Heretic") {
+		t.Errorf("no port: %v", err)
+	}
+	dsda := filepath.Join(dir, "bin", "dsda-doom")
+	os.WriteFile(dsda, []byte("#!/bin/sh\n"), 0o755)
+	cfg.Ports = append(cfg.Ports, config.Port{Name: "dsda-doom", Family: "PrBoom", Path: dsda, Compat: "9"})
+	pk := st.Packages["pkg_plain"]
+	pk.Preset = runner.NewPreset("Plain", "x", m.IWAD, m.Files, nil, false)
+	st.Packages["pkg_plain"] = pk
+	cmd, name, err := DoomPlayCommand(cfg, st, "pkg_plain", "")
+	if err != nil || name != "DSDA-Doom" || !strings.Contains(cmd.String(), "HERETIC.WAD -heretic -file") || strings.Contains(cmd.String(), "-complevel") {
+		t.Errorf("%v %s %v", cmd, name, err)
+	}
+}

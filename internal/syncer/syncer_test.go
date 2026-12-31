@@ -329,6 +329,40 @@ func TestIWADsFromTheServer(t *testing.T) {
 	}
 }
 
+// Strife brings its voices, and a game without a stored IWAD never runs on Doom II's.
+func TestIWADOfAnotherGame(t *testing.T) {
+	d, f, dir := setup(t)
+	strife := []byte("IWAD\x02\x00\x00\x00\x0c\x00\x00\x00" + "\x0c\x00\x00\x00\x00\x00\x00\x00MAP33\x00\x00\x00" + "\x0c\x00\x00\x00\x00\x00\x00\x00ENDSTRF\x00")
+	voices := []byte("PWAD-voices")
+	f.files["gf_1"], f.files["gf_2"] = strife, voices
+	f.base = []any{map[string]any{"slug": "strife", "title": "Strife", "family": "doom", "files": []any{
+		map[string]any{"fileId": "gf_1", "path": "STRIFE1.WAD", "size": len(strife), "sha256": sum(strife)},
+		map[string]any{"fileId": "gf_2", "path": "voices.wad", "size": len(voices), "sha256": sum(voices)}}}}
+	f.iwad = map[string]any{"gameId": "strife", "title": "Strife", "commercial": false, "trustedSha256": []string{sum(strife)},
+		"fileId": "gf_1", "size": len(strife), "sha256": sum(strife), "identFile": "STRIFE1.WAD"}
+	for range 2 {
+		if _, err := Sync(context.Background(), d, []string{"c1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "iwads", "VOICES.WAD")); string(b) != string(voices) || f.hits["/api/v1/files/gf_2"] != 1 {
+		t.Errorf("voices %q, downloaded %d times", b, f.hits["/api/v1/files/gf_2"])
+	}
+
+	d, f, dir = setup(t)
+	var log []string
+	d.Log = func(s string) { log = append(log, s) }
+	f.iwad = map[string]any{"gameId": "heretic", "title": "Heretic", "commercial": false, "trustedSha256": []string{}, "identFile": "HERETIC.WAD"}
+	res, err := Sync(context.Background(), d, []string{"c1"})
+	if err != nil || d.State.Packages["p1"].Preset != nil || !strings.Contains(strings.Join(append(log, res.Warnings...), "\n"), "needs Heretic (HERETIC.WAD)") {
+		t.Errorf("without its IWAD: %v %v %+v", err, log, res)
+	}
+	os.WriteFile(filepath.Join(dir, "iwads", "heretic.wad"), []byte("IWAD-own"), 0o644)
+	if _, err := Sync(context.Background(), d, []string{"c1"}); err != nil || d.State.Packages["p1"].Preset["selected_IWAD"] != filepath.Join(dir, "iwads", "heretic.wad") {
+		t.Errorf("the player's own: %v %v", err, d.State.Packages["p1"].Preset["selected_IWAD"])
+	}
+}
+
 func TestSplitLoadOrder(t *testing.T) {
 	p := []string{"a", "b", "c"}
 	cases := []struct {

@@ -77,9 +77,12 @@ func (m DoomMod) missing() error {
 }
 
 // doomPort is the port a package starts with: the one asked for, else the one the server names for it
-// when this device has it, else the default one. That one makes way for one of ZDoom's family when
-// the map needs it. note says what the player may want to know about the choice.
+// when this device has it, else the default one. That one makes way for a port that plays the map's
+// game, and for one of ZDoom's family when the map needs it. note says what the player may want to
+// know about the choice.
 func doomPort(cfg config.Config, m DoomMod, portID string) (p *config.Port, note string, err error) {
+	game := runner.GameOfIWAD(m.IWAD)
+	named := false // the server's choice for the map
 	var v *quake.Port
 	if portID != "" {
 		if v = cfg.PortByKey(config.GameDoom, config.Slug(portID)); v == nil {
@@ -90,6 +93,8 @@ func doomPort(cfg config.Config, m DoomMod, portID string) (p *config.Port, note
 			note = "made for " + runner.Title(m.Port) + ", which is not on this device"
 		}
 		v, err = cfg.PortByID(config.GameDoom, "")
+	} else {
+		named = true
 	}
 	if err != nil {
 		return nil, note, err
@@ -97,15 +102,43 @@ func doomPort(cfg config.Config, m DoomMod, portID string) (p *config.Port, note
 	if p = cfg.DoomPort(*v); p == nil {
 		return nil, note, fmt.Errorf("%s is not set up", v.Name)
 	}
-	if portID != "" || note == "" && m.Port != "" || strings.EqualFold(p.Family, "ZDoom") || !runner.NeedsZDoom(m.Files) {
+	plays := game.Plays(p.Name, p.Family)
+	if portID != "" {
+		if !plays && game.OwnGame() {
+			return nil, note, fmt.Errorf("%s does not play %s; %s", v.Name, game.Title, game.Players())
+		}
 		return p, note, nil
 	}
-	for _, o := range cfg.For(config.GameDoom).Ports {
-		if z := cfg.DoomPort(o); z != nil && strings.EqualFold(z.Family, "ZDoom") && o.Problem() == "" {
-			return z, "needs what only " + o.Name + " and its kind have", nil
+	zdoom := func(p *config.Port) bool { return strings.EqualFold(p.Family, "ZDoom") }
+	needs := !named && !zdoom(p) && runner.NeedsZDoom(m.Files, game.Engine)
+	if plays && !needs {
+		return p, note, nil
+	}
+	// The first port here that plays the game, and is one of ZDoom's family if that is asked.
+	other := func(mustZDoom bool) *config.Port {
+		for _, o := range cfg.For(config.GameDoom).Ports {
+			z := cfg.DoomPort(o)
+			if z != nil && o.Problem() == "" && game.Plays(z.Name, z.Family) && (zdoom(z) || !mustZDoom) {
+				return z
+			}
+		}
+		return nil
+	}
+	if plays {
+		if z := other(true); z != nil {
+			return z, "needs what only " + z.DoomView().Name + " and its kind have", nil
+		}
+		return p, "needs UZDoom or one of its kind, which is not on this device", nil
+	}
+	for _, mustZDoom := range []bool{needs, false} { // a port that plays the game is better than none
+		if z := other(mustZDoom); z != nil {
+			return z, game.Title + ", which " + v.Name + " does not play", nil
 		}
 	}
-	return p, "needs UZDoom or one of its kind, which is not on this device", nil
+	if game.OwnGame() {
+		return nil, note, fmt.Errorf("none of the source ports here plays %s; %s", game.Title, game.Players())
+	}
+	return p, game.Title + " needs UZDoom or one of its kind, which is not on this device", nil
 }
 
 // DoomPlayCommand builds what "play --game doom --mod" runs, and the port's name.
@@ -121,7 +154,7 @@ func DoomPlayCommand(cfg config.Config, st *state.State, mod, portID string) (*e
 	if err != nil {
 		return nil, "", err
 	}
-	l := portlaunch.Doom{IWAD: m.IWAD, Files: m.Files, Extra: portset.DirectArgs(&cfg, p.DoomView())}
+	l := portlaunch.Doom{IWAD: m.IWAD, Files: m.Files, Game: runner.GameOfIWAD(m.IWAD), Extra: portset.DirectArgs(&cfg, p.DoomView())}
 	if !cfg.SharedSaves {
 		l.SaveDir = cfg.SaveDir(m.PackageID, p.Name)
 	}

@@ -24,6 +24,7 @@ The server repo owns the interface. Read its docs before changing client code th
 
 Client side, in this repo:
 - `internal/bmm`: HTTP client (`client.go` for `/api/v1`, `saves.go` for `/saves/v1`).
+- `internal/runner/iwadgame.go`: which game an IWAD is and which ports play it (Heretic, Hexen, Strife, Chex Quest, ...).
 - `internal/syncer`: Doom and Quake sync (`quake.go`, `iwads.go`).
 - `internal/quakeinstall`, `internal/unpack`: unpacking Quake ZIPs into `<base folder>/<gamedir>` (archiveRoot, `installDir: "maps"`, safety checks, install marker).
 - `internal/savesync`: saves sync; `internal/portlaunch`, `internal/couchdoom`, `internal/quake`: finding and running ports and launchers.

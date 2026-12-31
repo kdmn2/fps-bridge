@@ -365,6 +365,8 @@ port. They are rebuilt at every sync. Close couch-doom first; it rewrites its se
 4. Finds the IWAD the map needs by SHA-256 in the IWAD folder. When it is not there and the server
    stores it (its game page, games not marked as sold), it is downloaded into that folder (never over a
    file of the same name; then into `<library>/iwads/<game>`). A map that names no game gets `DOOM2.WAD`.
+   A map for Heretic, Hexen, Strife or another game on Doom's engine is only installed with that game's IWAD, and
+   starts in a port that plays it: UZDoom plays all of them, DSDA-Doom also Heretic and Hexen.
 5. Replaces only the presets under its own separators in `doom-bridge.json` (one `--- <collection name> ---` group per synced collection; a package in several collections goes under the first one selected; a package picked on its own goes under the first collection holding it on the server, or `--- Other ---`)
    (unknown keys elsewhere in the file are preserved; the three newest backups are kept as
    `doom-bridge.json.bridge-*.bak`). A package that fails transiently keeps its previous preset.

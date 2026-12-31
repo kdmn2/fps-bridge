@@ -329,12 +329,19 @@ func resolve(ctx context.Context, d Deps, doc *runner.Doc, iwads *iwadIndex, pac
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", pkg.Title, err)
 		}
+		if p == "" && len(m.Iwad.TrustedSha256) == 0 {
+			p = iwads.named(m.Iwad.IdentFile)
+		}
 		pl.iwadPath = p
 		if p == "" && m.Iwad.FileID != "" && !m.Iwad.Commercial {
 			pl.iwadFile = &iwadFile{Title: m.Iwad.Title, GameID: m.Iwad.GameID,
 				File: fetch.File{FileID: m.Iwad.FileID, Name: iwadName(m.Iwad), Size: m.Iwad.Size, Sha256: m.Iwad.Sha256}}
 		} else if p == "" {
-			return nil, fmt.Errorf("%s needs %s, whose IWAD is neither in the IWAD folder nor on the server", pkg.Title, m.Iwad.Title)
+			name := m.Iwad.Title
+			if m.Iwad.IdentFile != "" {
+				name += " (" + m.Iwad.IdentFile + ")"
+			}
+			return nil, fmt.Errorf("%s needs %s, whose IWAD is neither in the IWAD folder nor on the server", pkg.Title, name)
 		}
 	}
 	return pl, nil
@@ -493,6 +500,11 @@ func install(ctx context.Context, d Deps, doc *runner.Doc, iwads *iwadIndex, eng
 		}
 		iwad = p
 	}
+	game := runner.GameOfIWAD(iwad)
+	if m.Iwad != nil && game.Engine == runner.EngineStrife {
+		iwads.voices(ctx, m.Iwad.GameID, iwad)
+	}
+	engine = doc.EngineFor(engine, game)
 	name := pl.pkg.Title
 	if names[name] {
 		name = fmt.Sprintf("%s (%s)", pl.pkg.Title, m.RootReleaseID)
@@ -529,8 +541,16 @@ func install(ctx context.Context, d Deps, doc *runner.Doc, iwads *iwadIndex, eng
 	}, nil
 }
 
+func isIWADName(n string) bool {
+	switch strings.ToLower(filepath.Ext(n)) {
+	case ".wad", ".pk3", ".ipk3":
+		return true
+	}
+	return false
+}
+
 func iwadName(i *bmm.Iwad) string {
-	if n := fsutil.SafeName(filepath.Base(i.IdentFile)); i.IdentFile != "" && strings.EqualFold(filepath.Ext(n), ".wad") {
+	if n := fsutil.SafeName(filepath.Base(i.IdentFile)); i.IdentFile != "" && isIWADName(n) {
 		return n // ports tell the games apart by this name too
 	}
 	if i.GameID != "" {

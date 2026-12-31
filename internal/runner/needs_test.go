@@ -63,7 +63,7 @@ func TestNeedsZDoom(t *testing.T) {
 	} {
 		f := filepath.Join(t.TempDir(), name)
 		os.WriteFile(f, c.data, 0o644)
-		if got := NeedsZDoom([]string{f}); got != c.want {
+		if got := NeedsZDoom([]string{f}, ""); got != c.want {
 			t.Errorf("%s: %v", name, got)
 		}
 	}

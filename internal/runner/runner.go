@@ -70,6 +70,25 @@ func (d *Doc) Engines() []Engine {
 	return out
 }
 
+// EngineFor is the engine id for a preset of a game: id when that port plays it, else the first
+// that does, else id.
+func (d *Doc) EngineFor(id string, g IWADGame) string {
+	other := ""
+	for _, e := range d.Engines() {
+		plays := g.Plays(e.Name, e.Family)
+		if plays && e.ID == id {
+			return id
+		}
+		if plays && other == "" {
+			other = e.ID
+		}
+	}
+	if other != "" {
+		return other
+	}
+	return id
+}
+
 var portName = regexp.MustCompile(`(?i)(uz|gz|vk|lz|z)do+m`)
 
 // PickEngine chooses the engine for new presets.

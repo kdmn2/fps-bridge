@@ -56,13 +56,22 @@ var (
 	seenMu sync.Mutex
 	seen   = map[string]seenFile{}
 
+	seenHexen = map[string]seenFile{}
+
 	otherNamespace = regexp.MustCompile(`(?i)namespace\s*=\s*"(zdoom|zdoomtranslated|hexen|vavoom|eternity)"`)
+	hexenNamespace = regexp.MustCompile(`(?i)namespace\s*=\s*"hexen"`)
 )
 
 // NeedsZDoom reports whether a map's files use what only ZDoom and its descendants have: ZScript,
 // DECORATE without a DeHackEd patch for the other ports, scripts of a map, or its own map format.
-// Only tables of contents are read, and each file once.
-func NeedsZDoom(files []string) bool {
+// Only tables of contents are read, and each file once. engine is the game's (IWADGame): scripts are
+// a part of Hexen itself.
+func NeedsZDoom(files []string, engine string) bool {
+	hexen := engine == EngineHexen
+	seen := seen
+	if hexen {
+		seen = seenHexen
+	}
 	for _, f := range files {
 		st, err := os.Stat(f)
 		if err != nil {
@@ -72,7 +81,7 @@ func NeedsZDoom(files []string) bool {
 		s, ok := seen[f]
 		seenMu.Unlock()
 		if !ok || s.size != st.Size() || !s.at.Equal(st.ModTime()) {
-			s = seenFile{st.Size(), st.ModTime(), needsZDoom(f, st.Size())}
+			s = seenFile{st.Size(), st.ModTime(), needsZDoom(f, st.Size(), hexen)}
 			seenMu.Lock()
 			seen[f] = s
 			seenMu.Unlock()
@@ -84,7 +93,7 @@ func NeedsZDoom(files []string) bool {
 	return false
 }
 
-func needsZDoom(file string, size int64) bool {
+func needsZDoom(file string, size int64, hexen bool) bool {
 	switch strings.ToLower(filepath.Ext(file)) {
 	case ".wad":
 		f, err := os.Open(file)
@@ -92,7 +101,7 @@ func needsZDoom(file string, size int64) bool {
 			return false
 		}
 		defer f.Close()
-		return wadNeeds(f, size)
+		return wadNeeds(f, size, hexen)
 	case ".pk3", ".zip", ".pkz", ".ipk3":
 		z, err := zip.OpenReader(file)
 		if err != nil {
@@ -106,7 +115,7 @@ func needsZDoom(file string, size int64) bool {
 				if r, err := e.Open(); err == nil {
 					b, _ := io.ReadAll(io.LimitReader(r, 64<<20))
 					r.Close()
-					if wadNeeds(bytes.NewReader(b), int64(len(b))) {
+					if wadNeeds(bytes.NewReader(b), int64(len(b)), hexen) {
 						return true
 					}
 				}
@@ -129,19 +138,9 @@ func needsZDoom(file string, size int64) bool {
 	return false
 }
 
-func wadNeeds(r io.ReaderAt, size int64) bool {
-	head := make([]byte, 12)
-	if _, err := r.ReadAt(head, 0); err != nil || string(head[1:4]) != "WAD" {
-		return false
-	}
-	n, at := int64(binary.LittleEndian.Uint32(head[4:])), int64(binary.LittleEndian.Uint32(head[8:]))
-	if n > 1<<20 || at+16*n > size {
-		return false
-	}
-	dir := make([]byte, 16*n)
-	if _, err := r.ReadAt(dir, at); err != nil {
-		return false
-	}
+func wadNeeds(r io.ReaderAt, size int64, hexen bool) bool {
+	dir := wadDir(r, size)
+	n := int64(len(dir) / 16)
 	decorate, dehacked := false, false
 	for i := int64(0); i < n; i++ {
 		e := dir[16*i : 16*i+16]
@@ -154,12 +153,12 @@ func wadNeeds(r io.ReaderAt, size int64) bool {
 		case "DEHACKED":
 			dehacked = true
 		case "BEHAVIOR":
-			if length > 32 { // less is the empty one every such map has
+			if length > 32 && !hexen { // less is the empty one every such map has
 				return true
 			}
 		case "TEXTMAP":
 			b := make([]byte, min(length, 1024))
-			if _, err := r.ReadAt(b, int64(binary.LittleEndian.Uint32(e))); err == nil && otherNamespace.Match(b) {
+			if _, err := r.ReadAt(b, int64(binary.LittleEndian.Uint32(e))); err == nil && otherNamespace.Match(b) && !(hexen && hexenNamespace.Match(b)) {
 				return true
 			}
 		}

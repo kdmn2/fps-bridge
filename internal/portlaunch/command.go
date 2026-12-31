@@ -16,6 +16,7 @@ import (
 // Doom is one start of a Doom port by the bridge itself, without a frontend.
 type Doom struct {
 	IWAD    string
+	Game    runner.IWADGame
 	Files   []string // in load order; .deh and .bex among them become patches
 	SaveDir string   // "" = the port's own
 	Extra   []string // for the port itself, last
@@ -29,7 +30,7 @@ func (d Doom) Command(cfg config.Config, p config.Port) (*exec.Cmd, error) {
 	}
 	l, helion := cfg.Launch, runner.IsHelion(p.Name)
 	zdoom, mbf := strings.EqualFold(p.Family, "ZDoom"), strings.EqualFold(p.Family, "MBF")
-	args := []string{"-iwad", d.IWAD}
+	args := append([]string{"-iwad", d.IWAD}, d.Game.GameArgs(p.Name)...)
 	var files, patches []string
 	for _, f := range d.Files {
 		switch strings.ToLower(filepath.Ext(f)) {
@@ -70,7 +71,7 @@ func (d Doom) Command(cfg config.Config, p config.Port) (*exec.Cmd, error) {
 	add(l.NoSound && !helion, "-nosound")
 	if n, err := strconv.Atoi(strings.TrimSpace(p.Compat)); err == nil && n >= 0 {
 		add(zdoom, "+compatmode", strconv.Itoa(n))
-		add(!zdoom && !helion, "-complevel", strconv.Itoa(n))
+		add(!zdoom && !helion && !d.Game.OwnGame(), "-complevel", strconv.Itoa(n))
 	}
 	add(zdoom && l.PistolStart, "+sv_pistolstart", "1")
 	add(zdoom && l.Cheats, "+sv_cheats", "1")

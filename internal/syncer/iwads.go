@@ -21,8 +21,9 @@ type iwadIndex struct {
 	hashed bool
 	bySum  map[string]string
 
-	asked bool
-	games []bmm.BaseGame // the Doom games the server has an IWAD of
+	asked  bool
+	spoken map[string]bool // folders voices looked at
+	games  []bmm.BaseGame  // the Doom games the server has an IWAD of
 }
 
 // iwadFile is an IWAD on the server.
@@ -32,7 +33,7 @@ type iwadFile struct {
 }
 
 func newIwadIndex(d Deps, doc *runner.Doc) *iwadIndex {
-	return &iwadIndex{d: d, dir: doc.IWADDir(), files: doc.IWADs(), bySum: map[string]string{}}
+	return &iwadIndex{d: d, dir: doc.IWADDir(), files: doc.IWADs(), bySum: map[string]string{}, spoken: map[string]bool{}}
 }
 
 func (x *iwadIndex) find(trusted []string) (string, error) {
@@ -59,13 +60,17 @@ func (x *iwadIndex) find(trusted []string) (string, error) {
 	return "", nil
 }
 
-// offered is the server's IWAD called want ("" = DOOM2.WAD), for a map that names no game; nil when
-// it has none.
-func (x *iwadIndex) offered(ctx context.Context, want string) *iwadFile {
+func (x *iwadIndex) ask(ctx context.Context) {
 	if !x.asked {
 		x.asked = true
 		x.games = offeredFor(ctx, x.d, bmm.FamilyDoom)
 	}
+}
+
+// offered is the server's IWAD called want ("" = DOOM2.WAD), for a map that names no game; nil when
+// it has none.
+func (x *iwadIndex) offered(ctx context.Context, want string) *iwadFile {
+	x.ask(ctx)
 	if want = filepath.Base(want); want == "." {
 		want = "DOOM2.WAD"
 	}
@@ -105,6 +110,45 @@ func (x *iwadIndex) download(ctx context.Context, f iwadFile) (string, error) {
 	x.bySum[sum] = p
 	x.d.logf("%s: %s is in %s", f.Title, filepath.Base(p), filepath.Dir(p))
 	return p, nil
+}
+
+// voices puts Strife's speech, when the server has it, next to the IWAD: ports look for it there. One
+// that is there already stays, and a map plays without it.
+func (x *iwadIndex) voices(ctx context.Context, gameID, iwad string) {
+	const name = "VOICES.WAD"
+	dir := filepath.Dir(iwad)
+	if x.spoken[dir] {
+		return
+	}
+	x.spoken[dir] = true
+	if _, taken, err := resolveCI(dir, name); err != nil || taken || !writable(dir) {
+		return
+	}
+	x.ask(ctx)
+	for _, g := range x.games {
+		for _, f := range g.Files {
+			if g.Slug != gameID || !strings.EqualFold(filepath.Base(f.Path), name) {
+				continue
+			}
+			if _, err := fetch.Ensure(ctx, x.d.Client, fetch.File{FileID: f.FileID, Name: name, Size: f.Size, Sha256: f.Sha256}, dir, x.d.Progress); err != nil {
+				x.d.logf("%s: its voices were not downloaded: %v", g.Title, err)
+			} else {
+				x.d.logf("%s: %s is in %s", g.Title, name, dir)
+			}
+			return
+		}
+	}
+}
+
+// named finds the player's own IWAD of a game by its file name: for a game whose right versions the
+// server does not know.
+func (x *iwadIndex) named(want string) string {
+	for _, f := range x.files {
+		if want != "" && strings.EqualFold(filepath.Base(f.Path), filepath.Base(want)) && fsutil.Exists(f.Path) {
+			return f.Path
+		}
+	}
+	return ""
 }
 
 // writable reports whether a file can be made in dir.
