@@ -346,7 +346,7 @@ port. They are rebuilt at every sync. Close couch-doom first; it rewrites its se
   immediately), and give it extra arguments, environment variables and a compatibility mode. Only
   programs that exist and are executable are listed and used; scanning also drops entries that are gone
   and ignores data files (`.ini`, `.pk3`, ...) on file systems that mark everything executable.
-- **IWAD folder** setting: the folder with DOOM2.WAD and friends.
+- **IWAD folder** setting: the folder with DOOM2.WAD and friends (empty: `<library>/iwads`).
 - **Launch settings** screen: launch prefix (for example `gamemoderun`), extra arguments and
   environment, resolution and display, frame-rate counter, pistol start, fast/respawning monsters,
   cheats, and audio switches. Empty or unticked means "keep what is already there". couch-doom
@@ -362,8 +362,9 @@ port. They are rebuilt at every sync. Close couch-doom first; it rewrites its se
    `<library>/releases/<releaseId>/`. Files resume, and are checked for size and SHA-256 before
    they appear under their final name.
 3. Uses the engine named in Settings (blank: a ZDoom-family port that looks like a Doom port, else the first ZDoom-family one) 
-4. Finds the commercial IWAD the release needs by SHA-256 in the IWAD folder
-   (it is never downloaded). Redistributable IWADs are downloaded.
+4. Finds the IWAD the map needs by SHA-256 in the IWAD folder. When it is not there and the server
+   stores it (its game page, games not marked as sold), it is downloaded into that folder (never over a
+   file of the same name; then into `<library>/iwads/<game>`). A map that names no game gets `DOOM2.WAD`.
 5. Replaces only the presets under its own separators in `doom-bridge.json` (one `--- <collection name> ---` group per synced collection; a package in several collections goes under the first one selected; a package picked on its own goes under the first collection holding it on the server, or `--- Other ---`)
    (unknown keys elsewhere in the file are preserved; the three newest backups are kept as
    `doom-bridge.json.bridge-*.bak`). A package that fails transiently keeps its previous preset.

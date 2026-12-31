@@ -52,8 +52,8 @@ func newBaseFinder(cfg config.Config, home string) *baseFinder {
 	return &baseFinder{cfg: cfg, home: home, cache: map[string]bool{}}
 }
 
-// found reports whether family's base game slug is present. Doom is not checked here (couch-doom
-// handles IWADs), and neither is a family or slug this bridge does not know.
+// found reports whether family's base game slug is present. Doom is not checked here (a map
+// without a known game runs on DOOM2.WAD, and its sync says which IWAD is missing), and neither is a family or slug this bridge does not know.
 func (f *baseFinder) found(family, slug string) bool {
 	if family == config.GameDoom || slug == "" {
 		return true

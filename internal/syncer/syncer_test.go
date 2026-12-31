@@ -39,6 +39,8 @@ type fake struct {
 	failPkg  map[string]bool
 	hits     map[string]int
 	iwadHash string
+	iwad     map[string]any // the IWAD slot of r1 and r3, instead of a sold Doom II
+	base     []any          // /api/v1/basegames
 }
 
 func (f *fake) handler(t *testing.T) http.Handler {
@@ -79,6 +81,9 @@ func (f *fake) handler(t *testing.T) http.Handler {
 		rel := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/releases/"), "/manifest")
 		body := f.files["f_"+rel]
 		var iwad any = map[string]any{"gameId": "doom2", "title": "DOOM II", "commercial": true, "trustedSha256": []string{f.iwadHash}}
+		if f.iwad != nil {
+			iwad = f.iwad
+		}
 		name := rel + ".wad"
 		if rel == "r2" { // a zip wrapping a WAD, with no IWAD named
 			iwad, name = nil, "r2.zip"
@@ -87,6 +92,7 @@ func (f *fake) handler(t *testing.T) http.Handler {
 			"loadOrder": []any{map[string]any{"position": 0, "releaseId": rel, "fileId": "f_" + rel, "name": name,
 				"role": "pwad", "size": len(body), "sha256": sum(body)}}})
 	}))
+	mux.HandleFunc("/api/v1/basegames", auth(func(w http.ResponseWriter, r *http.Request) { js(w, map[string]any{"items": f.base}) }))
 	mux.HandleFunc("/api/v1/files/", auth(func(w http.ResponseWriter, r *http.Request) {
 		body, ok := f.files[strings.TrimPrefix(r.URL.Path, "/api/v1/files/")]
 		if !ok {
@@ -259,6 +265,67 @@ func TestMissingIWADSkipsPackage(t *testing.T) {
 	// p2 names no IWAD and falls back to DOOM2.WAD; p1 and p3 name one that is not installed
 	if res.Synced != 1 || len(res.Warnings) < 2 {
 		t.Fatalf("res=%+v", res)
+	}
+}
+
+// IWADs the server stores are downloaded once, into the IWAD folder, only when the device has none
+// that is trusted, and never over a file that is there.
+func TestIWADsFromTheServer(t *testing.T) {
+	for name, c := range map[string]struct {
+		prepare func(t *testing.T, d Deps)
+		want    string // where r1's IWAD is, below the test's folder
+		again   int    // how often each of the two was downloaded
+	}{
+		"folder gone": {func(t *testing.T, d Deps) { os.RemoveAll(d.Cfg.IWADDir) }, "iwads/DOOM.WAD", 1},
+		"no folder set": {func(t *testing.T, d Deps) {
+			os.RemoveAll(d.Cfg.IWADDir)
+			os.RemoveAll(filepath.Join(d.Cfg.LibraryDir, "launchers"))
+			d.Cfg.IWADDir = ""
+		}, "lib/iwads/DOOM.WAD", 1},
+		"another file of that name": {func(t *testing.T, d Deps) {
+			os.Remove(filepath.Join(d.Cfg.IWADDir, "DOOM2.WAD"))
+			os.WriteFile(filepath.Join(d.Cfg.IWADDir, "doom.wad"), []byte("mine"), 0o644)
+		}, "lib/iwads/doom1/DOOM.WAD", 1},
+		"already there": {func(t *testing.T, d Deps) {
+			os.WriteFile(filepath.Join(d.Cfg.IWADDir, "ultimate.wad"), []byte("IWAD-DOOM"), 0o644)
+		}, "iwads/ultimate.wad", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, f, dir := setup(t)
+			one, two := []byte("IWAD-DOOM"), []byte("IWAD-DOOM2")
+			f.files["gf_1"], f.files["gf_2"] = one, two
+			f.iwad = map[string]any{"gameId": "doom1", "title": "Doom", "commercial": false, "trustedSha256": []string{sum(one)},
+				"fileId": "gf_1", "size": len(one), "sha256": sum(one), "identFile": "DOOM.WAD"}
+			// p2 names no game: it gets DOOM2.WAD.
+			f.base = []any{map[string]any{"slug": "doom2", "title": "Doom2", "family": "doom",
+				"files": []any{map[string]any{"fileId": "gf_2", "path": "DOOM2.WAD", "size": len(two), "sha256": sum(two)}}}}
+			c.prepare(t, d)
+			for range 2 { // the second sync finds them
+				res, err := Sync(context.Background(), d, []string{"c1"})
+				if err != nil || res.Synced != 3 {
+					t.Fatalf("%v %+v", err, res)
+				}
+			}
+			iwadOf := func(pkg string) string { return d.State.Packages[pkg].Preset["selected_IWAD"].(string) }
+			if got := iwadOf("p1"); got != filepath.Join(dir, c.want) || iwadOf("p3") != got {
+				t.Errorf("p1 runs on %s", got)
+			}
+			if b, _ := os.ReadFile(iwadOf("p1")); string(b) != string(one) {
+				t.Errorf("content %q", b)
+			}
+			if b, _ := os.ReadFile(iwadOf("p2")); string(b) != string(two) {
+				t.Errorf("p2 runs on %s", iwadOf("p2"))
+			}
+			if n := f.hits["/api/v1/files/gf_1"]; n != c.again {
+				t.Errorf("Doom downloaded %d times", n)
+			}
+			if n := f.hits["/api/v1/files/gf_2"]; n != c.again {
+				t.Errorf("Doom II downloaded %d times", n)
+			}
+			if b, err := os.ReadFile(filepath.Join(dir, "iwads", "doom.wad")); err == nil && string(b) != "mine" {
+				t.Error("the player's own file was replaced")
+			}
+		})
 	}
 }
 

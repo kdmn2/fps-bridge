@@ -23,8 +23,8 @@ func TestOpenCreatesOwnFile(t *testing.T) {
 		t.Fatal("expected an error without ports")
 	}
 	cfg.Ports = []config.Port{{Name: "uzdoom", Path: exe(t, dir, "uzdoom"), Family: "ZDoom"}, {Name: "gone", Path: filepath.Join(dir, "nope")}}
-	if _, err := Open(cfg); err == nil {
-		t.Fatal("expected an error without an IWAD folder")
+	if doc, err := Open(cfg); err != nil || doc.IWADDir() != filepath.Join(cfg.LibraryDir, "iwads") {
+		t.Fatalf("without an IWAD folder the library's is used: %v", err)
 	}
 	cfg.IWADDir = filepath.Join(dir, "iwads")
 	doc, err := Open(cfg)

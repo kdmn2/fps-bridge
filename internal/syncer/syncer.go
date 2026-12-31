@@ -57,6 +57,7 @@ type plan struct {
 	pkg      *bmm.Package
 	manifest *bmm.Manifest
 	iwadPath string
+	iwadFile *iwadFile    // to download when iwadPath is empty
 	release  *bmm.Release // best effort; may be nil
 }
 
@@ -98,7 +99,7 @@ func Sync(ctx context.Context, d Deps, selected []string) (*Result, error) {
 		return nil, err
 	}
 
-	iwads := newIwadIndex(doc)
+	iwads := newIwadIndex(d, doc)
 
 	// Display names for categories, tags, games and ports; only used to enrich descriptions.
 	tax, err := d.Client.Taxonomy(ctx)
@@ -123,6 +124,10 @@ func Sync(ctx context.Context, d Deps, selected []string) (*Result, error) {
 			continue
 		}
 		plans[id] = pl
+		if f := pl.iwadFile; f != nil && !counted[f.FileID] {
+			counted[f.FileID] = true
+			total += f.Size
+		}
 		for _, e := range pl.manifest.LoadOrder {
 			if !counted[e.FileID] {
 				counted[e.FileID] = true
@@ -152,7 +157,7 @@ func Sync(ctx context.Context, d Deps, selected []string) (*Result, error) {
 			continue
 		}
 		d.logf("Syncing %s", pl.pkg.Title)
-		sp, err := install(ctx, d, doc, engine, pl, names)
+		sp, err := install(ctx, d, doc, iwads, engine, pl, names)
 		if err != nil {
 			warn("%s: %v", pl.pkg.Title, err)
 			if hadPrior {
@@ -314,19 +319,23 @@ func resolve(ctx context.Context, d Deps, doc *runner.Doc, iwads *iwadIndex, pac
 			}
 		}
 		if pl.iwadPath == "" {
-			return nil, fmt.Errorf("%s: release names no IWAD and none could be assumed; set an IWAD in Settings", pkg.Title)
+			pl.iwadFile = iwads.offered(ctx, d.Cfg.DefaultIWAD)
 		}
-	case m.Iwad.FileID != "" && !m.Iwad.Commercial:
-		// downloaded in phase 2
+		if pl.iwadPath == "" && pl.iwadFile == nil {
+			return nil, fmt.Errorf("%s: the server does not say which IWAD it needs, and there is no DOOM2.WAD here or on the server; set an IWAD in Settings", pkg.Title)
+		}
 	default:
 		p, err := iwads.find(m.Iwad.TrustedSha256)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", pkg.Title, err)
 		}
-		if p == "" {
-			return nil, fmt.Errorf("%s needs %s, which is not among DoomRunnerPlus's IWADs", pkg.Title, m.Iwad.Title)
-		}
 		pl.iwadPath = p
+		if p == "" && m.Iwad.FileID != "" && !m.Iwad.Commercial {
+			pl.iwadFile = &iwadFile{Title: m.Iwad.Title, GameID: m.Iwad.GameID,
+				File: fetch.File{FileID: m.Iwad.FileID, Name: iwadName(m.Iwad), Size: m.Iwad.Size, Sha256: m.Iwad.Sha256}}
+		} else if p == "" {
+			return nil, fmt.Errorf("%s needs %s, whose IWAD is neither in the IWAD folder nor on the server", pkg.Title, m.Iwad.Title)
+		}
 	}
 	return pl, nil
 }
@@ -440,7 +449,7 @@ func selectedPackages(ctx context.Context, d Deps, game string, selected []strin
 	return pkgIDs, groupOf, nil
 }
 
-func install(ctx context.Context, d Deps, doc *runner.Doc, engine string, pl *plan, names map[string]bool) (state.Package, error) {
+func install(ctx context.Context, d Deps, doc *runner.Doc, iwads *iwadIndex, engine string, pl *plan, names map[string]bool) (state.Package, error) {
 	m := pl.manifest
 	var paths []string
 	var isMap []bool
@@ -477,14 +486,12 @@ func install(ctx context.Context, d Deps, doc *runner.Doc, engine string, pl *pl
 		}
 	}
 	iwad := pl.iwadPath
-	if iwad == "" && m.Iwad != nil && m.Iwad.FileID != "" {
-		dir := filepath.Join(d.Cfg.LibraryDir, "iwads", fsutil.SafeName(m.Iwad.GameID))
-		p, err := fetch.Ensure(ctx, d.Client, fetch.File{FileID: m.Iwad.FileID, Name: iwadName(m.Iwad), Size: m.Iwad.Size, Sha256: m.Iwad.Sha256}, dir, d.Progress)
+	if iwad == "" && pl.iwadFile != nil {
+		p, err := iwads.download(ctx, *pl.iwadFile)
 		if err != nil {
-			return state.Package{}, err
+			return state.Package{}, fmt.Errorf("downloading the IWAD of %s: %w", pl.iwadFile.Title, err)
 		}
 		iwad = p
-		dirList = append(dirList, dir)
 	}
 	name := pl.pkg.Title
 	if names[name] {
@@ -523,6 +530,9 @@ func install(ctx context.Context, d Deps, doc *runner.Doc, engine string, pl *pl
 }
 
 func iwadName(i *bmm.Iwad) string {
+	if n := fsutil.SafeName(filepath.Base(i.IdentFile)); i.IdentFile != "" && strings.EqualFold(filepath.Ext(n), ".wad") {
+		return n // ports tell the games apart by this name too
+	}
 	if i.GameID != "" {
 		return fsutil.SafeName(i.GameID) + ".wad"
 	}

@@ -50,12 +50,11 @@ func Open(cfg config.Config) (*runner.Doc, error) {
 	if len(engines) == 0 {
 		return nil, errors.New("no source port is set up: open Settings > Source ports and press Scan this device")
 	}
-	if cfg.IWADDir == "" && doc.IWADDir() == "" {
-		return nil, errors.New("set the IWAD folder in Settings first (the folder with DOOM2.WAD and friends)")
-	}
 	doc.SetEngines(engines)
 	if cfg.IWADDir != "" {
 		doc.SetIWADDir(cfg.IWADDir)
+	} else if doc.IWADDir() == "" {
+		doc.SetIWADDir(filepath.Join(cfg.LibraryDir, "iwads")) // where a sync puts the server's IWADs
 	}
 	return doc, nil
 }
