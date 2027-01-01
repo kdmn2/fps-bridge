@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path"
 	"slices"
@@ -16,6 +15,7 @@ import (
 	"fps-bridge/internal/build"
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/fsutil"
+	"fps-bridge/internal/playlog"
 	"fps-bridge/internal/state"
 	"fps-bridge/internal/syncer"
 )
@@ -384,7 +384,7 @@ func (c *Controller) StartLibrary(selected []string, cols []LibraryCollection, o
 			deps := syncer.Deps{
 				Cfg: &cfg, Client: bmm.New(cfg.ServerURL, cfg.Token), State: st, DeleteFiles: deleteFiles,
 				Log:      func(m string) { c.mutate(func(j *Job) { j.Log = append(j.Log, m) }) },
-				Progress: func(n int64) { c.mutate(func(j *Job) { j.Done += n }) },
+				Progress: c.downloaded,
 				Total:    func(n int64) { c.mutate(func(j *Job) { j.Total = n }) },
 				AskBase:  c.askBase,
 			}
@@ -513,12 +513,12 @@ func (c *Controller) PlayItems() []PlayItem {
 			choice[g] = choice[g] || p.Problem() == ""
 		}
 	}
-	totals := playTotals()
+	totals, pics := playTotals(), pictures()
 	for i := range out {
 		it := &out[i]
-		t := totals[it.Game+"|"+it.ID]
+		t := totals[playlog.Key(it.Game, it.ID)]
 		it.Last, it.Seconds, it.Failed = t.Last, t.Seconds, t.Failed
-		it.Picture, it.Choice = PictureOf(it.ID), choice[it.Game]
+		it.Picture, it.Choice = pics[fsutil.SafeName(it.ID)], choice[it.Game]
 	}
 	return out
 }
@@ -539,12 +539,9 @@ func (c *Controller) StartPlay(game, id string) error {
 	if !item.Ready {
 		return fmt.Errorf("cannot start %s: %s", item.Title, item.Problem)
 	}
-	self := os.Getenv("APPIMAGE")
-	if self == "" {
-		var err error
-		if self, err = os.Executable(); err != nil {
-			return err
-		}
+	self, err := fsutil.Self()
+	if err != nil {
+		return err
 	}
 	args := []string{"--config", c.CfgPath, "play", "--game", game}
 	if id != "" {

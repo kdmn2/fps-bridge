@@ -10,7 +10,6 @@ import (
 	"image/color"
 	"image/png"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -90,12 +89,12 @@ type ui struct {
 	ownText   widget.Editor
 	madeList  widget.List
 	dropAsked bool
-	edits     int             // changes stored
-	browsing  *browser        // choosing a folder or a file, over everything else
-	choosing  *portPicker     // choosing the port of one map, over everything else
-	playRows  []int           // the row of each control in the Play list, as last drawn: the hints come before it
-	gyroHere  bool            // this device can lend its gyro to a port
-	baseSeen  map[string]bool // folders that hold their game
+	edits     int                   // changes stored
+	browsing  *browser              // choosing a folder or a file, over everything else
+	choosing  *portPicker           // choosing the port of one map, over everything else
+	playRows  []int                 // the row of each control in the Play list, as last drawn: the hints come before it
+	gyroHere  bool                  // this device can lend its gyro to a port
+	folders   map[string]gameFolder // what the game folders shown hold (folder)
 
 	changed         *portset.Changed // changed in the last game's menu, not answered yet
 	notice          string
@@ -197,7 +196,7 @@ type ui struct {
 // newUI is the window's state with what is stored read in, before there is a window.
 func newUI(c *ctl.Controller) *ui {
 	u := &ui{c: c, checked: map[string]bool{}, expanded: map[string]bool{}, clicks: map[string]*widget.Clickable{}, places: map[screen]place{}, scale: 1,
-		pads: make(chan gamepad.Action, 32), gameSets: map[string]*gameSet{}, section: config.GameDoom, floats: map[string]*widget.Float{}, sliding: map[string]float64{}, baseSeen: map[string]bool{}}
+		pads: make(chan gamepad.Action, 32), gameSets: map[string]*gameSet{}, section: config.GameDoom, floats: map[string]*widget.Float{}, sliding: map[string]float64{}, folders: map[string]gameFolder{}}
 	if v, err := strconv.ParseFloat(scaleEnv(), 32); err == nil && v > 0.3 && v < 5 {
 		u.scale, u.fixedScale = float32(v), true
 	}
@@ -219,19 +218,19 @@ func newUI(c *ctl.Controller) *ui {
 	u.th.Shaper, u.th.Face = newShaper(), faceText
 	u.applyTheme()
 	u.th.TextSize = unit.Sp(18 * u.scale)
-	mk := func(label, hint string, get func(ctlCfg) string) {
-		f := &field{label: label, hint: hint, get: get}
-		f.editor.SingleLine = true
-		u.fields = append(u.fields, f)
+	u.fields = make([]*field, fSize+1)
+	mk := func(i int, label, hint string, get func(ctlCfg) string) {
+		u.fields[i] = &field{label: label, hint: hint, get: get}
+		u.fields[i].editor.SingleLine = true
 	}
-	mk("Server URL", "http://192.168.1.10:8080", func(c ctlCfg) string { return c.ServerURL })
-	mk("Port that starts Doom maps (blank = automatic)", "uzdoom", func(c ctlCfg) string { return c.Engine })
-	mk("IWAD when a map names none (blank = DOOM2.WAD)", "DOOM2.WAD", func(c ctlCfg) string { return c.DefaultIWAD })
-	mk("Download folder", "", func(c ctlCfg) string { return c.LibraryDir })
-	mk("IWAD folder (the folder with DOOM2.WAD and friends)", "/home/deck/Documents/doom/iwad", func(c ctlCfg) string { return c.IWADDir })
-	mk("Saves folder (empty: <download folder>/saves; may use ~, <package> and <port>)", "~/Documents/games/doom/saves/<package>/<port>", func(c ctlCfg) string { return c.SavesDir })
-	mk("This device's name on the server (letters, digits, hyphens)", "steamdeck", func(c ctlCfg) string { return c.DeviceID })
-	mk("Interface size in % (empty: fitted to the screen; 50 to 200)", "100", func(c ctlCfg) string { return c.UIPercent })
+	mk(fServer, "Server URL", "http://192.168.1.10:8080", func(c ctlCfg) string { return c.ServerURL })
+	mk(fEngine, "Port that starts Doom maps (blank = automatic)", "uzdoom", func(c ctlCfg) string { return c.Engine })
+	mk(fIWAD, "IWAD when a map names none (blank = DOOM2.WAD)", "DOOM2.WAD", func(c ctlCfg) string { return c.DefaultIWAD })
+	mk(fLibrary, "Download folder", "", func(c ctlCfg) string { return c.LibraryDir })
+	mk(fIWADDir, "IWAD folder (the folder with DOOM2.WAD and friends)", "/home/deck/Documents/doom/iwad", func(c ctlCfg) string { return c.IWADDir })
+	mk(fSavesDir, "Saves folder (empty: <download folder>/saves; may use ~, <package> and <port>)", "~/Documents/games/doom/saves/<package>/<port>", func(c ctlCfg) string { return c.SavesDir })
+	mk(fDevice, "This device's name on the server (letters, digits, hyphens)", "steamdeck", func(c ctlCfg) string { return c.DeviceID })
+	mk(fSize, "Interface size in % (empty: fitted to the screen; 50 to 200)", "100", func(c ctlCfg) string { return c.UIPercent })
 	u.pullFrom.SingleLine = true
 	u.settingsFrom.SingleLine = true
 	u.savesTok.SingleLine = true
@@ -407,14 +406,30 @@ func (u *ui) savesBanner(gtx layout.Context, running bool) layout.Dimensions {
 	})
 }
 
+// The typed settings, by their place in ui.fields.
+const (
+	fServer = iota
+	fEngine
+	fIWAD
+	fLibrary
+	fIWADDir
+	fSavesDir
+	fDevice
+	fSize // of the interface; the last one
+)
+
 // installUpdate downloads and installs the offered release, then restarts into it.
 func (u *ui) installUpdate() {
 	rel := u.upd
 	u.updBusy, u.updErr, u.updDone = true, "", 0
 	go func() {
+		var shown time.Time
 		err := update.Apply(context.Background(), rel, func(n int64) {
-			pending <- func() { u.updDone = n }
-			u.w.Invalidate()
+			if now := time.Now(); now.Sub(shown) > 100*time.Millisecond { // called for every few KB
+				shown = now
+				pending <- func() { u.updDone = n }
+				u.w.Invalidate()
+			}
 		})
 		if err == nil {
 			err = update.Restart() // only returns on failure
@@ -496,7 +511,7 @@ func (u *ui) saveSettings() error {
 	tok := strings.TrimSpace(u.token.Text())
 	stok := strings.TrimSpace(u.savesTok.Text())
 	percent := 0
-	if v := strings.TrimSuffix(vals[7], "%"); v != "" {
+	if v := strings.TrimSuffix(vals[fSize], "%"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 50 || n > 200 {
 			return fmt.Errorf("interface size must be a number from 50 to 200, or empty")
@@ -505,8 +520,8 @@ func (u *ui) saveSettings() error {
 	}
 	err := u.c.Update(func(c *config.Config) {
 		c.UIPercent = percent
-		c.ServerURL, c.Engine, c.DefaultIWAD, c.LibraryDir, c.IWADDir, c.SavesDir = vals[0], vals[1], vals[2], vals[3], vals[4], vals[5]
-		c.DeviceID = vals[6]
+		c.ServerURL, c.Engine, c.DefaultIWAD, c.LibraryDir, c.IWADDir, c.SavesDir = vals[fServer], vals[fEngine], vals[fIWAD], vals[fLibrary], vals[fIWADDir], vals[fSavesDir]
+		c.DeviceID = vals[fDevice]
 		if stok != "" {
 			c.SavesToken = stok
 		}
@@ -549,7 +564,7 @@ func (u *ui) findPorts() {
 		}
 		u.setStatus = "Added: " + strings.Join(added, ", ")
 	}
-	u.play = u.c.PlayItems()
+	u.reloadPlay()
 }
 
 // pending carries state changes made by background goroutines to the UI goroutine.
@@ -846,14 +861,7 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) 
 // the window again. Game Mode, which tracks this process, stays with it, and the new window checks
 // the saves afresh.
 func handOver(args []string) error {
-	self := os.Getenv("APPIMAGE")
-	if self == "" {
-		var err error
-		if self, err = os.Executable(); err != nil {
-			return err
-		}
-	}
-	self, err := filepath.Abs(self)
+	self, err := fsutil.Self()
 	if err != nil {
 		return err
 	}

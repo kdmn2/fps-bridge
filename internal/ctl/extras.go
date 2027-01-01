@@ -25,19 +25,17 @@ func pictureFile(packageID string, ref *bmm.ScreenshotRef) string {
 	return filepath.Join(picturesDir(), fsutil.SafeName(packageID)+"."+fsutil.SafeName(ref.ScreenshotID)+".webp")
 }
 
-// PictureOf is the kept picture of a package, "" without one.
-func PictureOf(packageID string) string {
-	if packageID == "" {
-		return ""
-	}
-	prefix := fsutil.SafeName(packageID) + "."
+// pictures are the kept pictures: package id -> file.
+func pictures() map[string]string {
+	out := map[string]string{}
 	es, _ := os.ReadDir(picturesDir())
 	for _, e := range es {
-		if strings.HasPrefix(e.Name(), prefix) && strings.HasSuffix(e.Name(), ".webp") {
-			return filepath.Join(picturesDir(), e.Name())
+		id, rest, _ := strings.Cut(e.Name(), ".")
+		if _, dup := out[id]; !dup && strings.HasSuffix(rest, ".webp") {
+			out[id] = filepath.Join(picturesDir(), e.Name())
 		}
 	}
-	return ""
+	return out
 }
 
 // UpdatePictures fetches the pictures of the packages on this device that are new or changed and
@@ -118,7 +116,7 @@ func playTotals() map[string]playlog.Total {
 	}
 	extra := playlog.Totals(waiting)
 	for _, s := range server {
-		k := s.Family + "|" + s.PackageID
+		k := playlog.Key(s.Family, s.PackageID)
 		t := playlog.Total{Last: s.LastPlayedAt, Seconds: s.Seconds, Plays: s.Plays, Failed: s.LastFailed}
 		if e, ok := extra[k]; ok {
 			t.Seconds, t.Plays = t.Seconds+e.Seconds, t.Plays+e.Plays

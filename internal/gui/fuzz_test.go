@@ -253,6 +253,16 @@ func TestRandomPresses(t *testing.T) {
 		key.NamePageDown, key.NameReturn, key.NameSpace, key.NameTab, "A", "`", key.NameF11}
 	seen := map[string]int{}
 	var lastAsk *syncer.BaseQuestion
+	// Begin where there are saves to choose: later the presses may have removed the mods they are of.
+	u.checkSaves()
+	for i := 0; len(u.conflicts()) == 0 && i < 500; i++ {
+		select {
+		case fn := <-pending:
+			fn()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	u.open(screenServer)
 	at := func() f32.Point { return f32.Pt(rnd.Float32()*float32(size.X), rnd.Float32()*float32(size.Y)) }
 	for ; frame < frames; frame++ {
 		var evs []event.Event

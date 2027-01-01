@@ -2,13 +2,16 @@ package quake
 
 import (
 	"encoding/binary"
+	"fmt"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // maxEntities bounds the entity text read from one map.
@@ -19,11 +22,39 @@ const maxEntities = 4 << 20
 // without a start map is not reachable from the menu. The first level is the one map that has a
 // single-player start of its own and that no other map leads to; coming back from a later level
 // names a spawn point ("resist$ps1") and does not count. "" when that is not clear.
+// Reading takes a while with big paks, so the answer is kept for as long as the files are the same.
 func Quake2StartMap(gd string) string {
-	maps := map[string]string{} // name -> entity text
 	loose, _ := os.ReadDir(filepath.Join(gd, "maps"))
 	paks, _ := os.ReadDir(gd)
-	for _, e := range paks { // in name order, later paks win as in the game
+	var files strings.Builder
+	for _, e := range append(slices.Clone(paks), loose...) {
+		switch strings.ToLower(filepath.Ext(e.Name())) {
+		case ".pak", ".bsp":
+			if i, err := e.Info(); err == nil {
+				fmt.Fprintln(&files, e.Name(), i.Size(), i.ModTime().UnixNano())
+			}
+		}
+	}
+	startMu.Lock()
+	defer startMu.Unlock()
+	if s, ok := startSeen[gd]; ok && s.files == files.String() {
+		return s.start
+	}
+	s := startMap(gd, loose, paks)
+	startSeen[gd] = seenStart{files.String(), s}
+	return s
+}
+
+type seenStart struct{ files, start string }
+
+var (
+	startMu   sync.Mutex
+	startSeen = map[string]seenStart{} // by mod folder
+)
+
+func startMap(gd string, loose, paks []os.DirEntry) string {
+	maps := map[string]string{} // name -> entity text
+	for _, e := range paks {    // in name order, later paks win as in the game
 		if strings.EqualFold(filepath.Ext(e.Name()), ".pak") {
 			readPakMaps(filepath.Join(gd, e.Name()), maps)
 		}

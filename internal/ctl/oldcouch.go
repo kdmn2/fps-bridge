@@ -22,17 +22,13 @@ const keptPresets = "doomrunner-presets.json"
 // descriptions in its settings, and the launcher files in the library. couch-doom itself and the
 // saved games stay. While couch-doom runs, which writes its settings when it closes, it waits for
 // the next start. done says what was done, "" when there was nothing to do.
-func ForgetCouchDoom(cfg *config.Config, cfgPath string) (done string, err error) {
-	st, err := state.Load(config.DataDir())
-	if err != nil {
-		return "", err
-	}
+func ForgetCouchDoom(cfg *config.Config, st *state.State, cfgPath string) (done string, err error) {
 	dir := filepath.Join(cfg.LibraryDir, "launchers")
 	own := filepath.Join(dir, "doom-bridge.json")
 	if cfg.CouchDoomStateDir == "" && len(st.CouchDoomKeys) == 0 && len(st.Groups) == 0 && !fsutil.Exists(own) {
 		return "", nil
 	}
-	if runner.ProcessRunning("couchdoom") || runner.ProcessRunning("couch-doom") {
+	if runner.Processes().Any("couchdoom", "couch-doom") {
 		return "", nil
 	}
 	theirs := cfg.CouchDoomStateDir

@@ -156,11 +156,14 @@ type Total struct {
 	Failed  bool // the last one ended with an error
 }
 
-// Totals sums the plays by "<game>|<package id>".
+// Key is a package's key in Totals; id "" is the game itself.
+func Key(game, id string) string { return game + "|" + id }
+
+// Totals sums the plays by package (Key).
 func Totals(ps []Play) map[string]Total {
 	out := map[string]Total{}
 	for _, p := range ps {
-		k := p.Game + "|" + p.PackageID
+		k := Key(p.Game, p.PackageID)
 		t := out[k]
 		t.Plays++
 		t.Seconds += p.Seconds

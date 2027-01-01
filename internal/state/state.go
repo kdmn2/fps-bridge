@@ -2,6 +2,7 @@
 package state
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -102,8 +103,10 @@ func Load(dir string) (*State, error) {
 	if s.Packages == nil {
 		s.Packages = map[string]Package{}
 	}
-	if err := s.fromPresets(data); err != nil {
-		return nil, err
+	if bytes.Contains(data, []byte(`"preset"`)) || bytes.Contains(data, []byte(`"desc_key"`)) { // written by v0.29 or before
+		if err := s.fromPresets(data); err != nil {
+			return nil, err
+		}
 	}
 	if s.Quake == nil {
 		s.Quake = map[string]QuakePackage{}

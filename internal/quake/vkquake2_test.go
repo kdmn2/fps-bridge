@@ -220,4 +220,9 @@ func TestQuake2StartMap(t *testing.T) {
 	if got := Quake2StartMap(gd); got != "a" {
 		t.Fatalf("damaged map = %q", got)
 	}
+	// The answer is remembered only for as long as the files are the same.
+	os.WriteFile(filepath.Join(gd, "pak1.pak"), q2pak(map[string][]byte{"maps/other.bsp": []byte("IBSP")}), 0o644)
+	if got := Quake2StartMap(gd); got != "other" {
+		t.Fatalf("after an update = %q", got)
+	}
 }

@@ -50,6 +50,7 @@ func (u *ui) open(s screen) {
 	u.leave()
 	u.places[u.screen] = u.here()
 	p, back := u.places[s]
+	clear(u.folders)
 	u.screen, u.setStatus, u.msg, u.notice = s, "", "", ""
 	u.savesAsked = false
 	u.setBody.Position = layout.Position{}

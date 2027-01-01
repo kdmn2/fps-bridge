@@ -178,7 +178,7 @@ func TestSeedFromPlays(t *testing.T) {
 		{ID: "5", Game: "doom", Title: "Doom", Port: "couch-doom", Seconds: 900},
 	})
 	os.WriteFile(filepath.Join(config.DataDir(), "plays.json"), data, 0o644)
-	if err := SeedMapPorts(); err != nil {
+	if err := SeedMapPorts(loaded(t)); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := starts(t, c, "quake", "p_ad"); p != "vkQuake" {
@@ -189,6 +189,15 @@ func TestSeedFromPlays(t *testing.T) {
 	if json.Unmarshal(data, &all); len(all) != 1 {
 		t.Errorf("%s", data)
 	}
+}
+
+func loaded(t *testing.T) *state.State {
+	t.Helper()
+	st, err := state.Load(config.DataDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
 }
 
 func TestForgetCouchDoom(t *testing.T) {
@@ -210,7 +219,7 @@ func TestForgetCouchDoom(t *testing.T) {
 	st.CouchDoomKeys, st.Groups = []string{"a.wad"}, []string{"Classics"}
 	st.Save()
 
-	done, err := ForgetCouchDoom(cfg, c.CfgPath)
+	done, err := ForgetCouchDoom(cfg, loaded(t), c.CfgPath)
 	if err != nil || !strings.Contains(done, keptPresets) {
 		t.Fatalf("%q %v", done, err)
 	}
@@ -229,7 +238,7 @@ func TestForgetCouchDoom(t *testing.T) {
 	if again.CouchDoomStateDir != "" || again.Section != "" {
 		t.Errorf("%+v", again)
 	}
-	if done, err = ForgetCouchDoom(again, c.CfgPath); done != "" || err != nil {
+	if done, err = ForgetCouchDoom(again, loaded(t), c.CfgPath); done != "" || err != nil {
 		t.Errorf("twice: %q %v", done, err)
 	}
 }

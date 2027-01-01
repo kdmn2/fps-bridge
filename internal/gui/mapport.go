@@ -83,7 +83,7 @@ func (u *ui) choosePort(label string) {
 	if err := u.c.ChoosePort(k.item.Game, k.item.ID, label); err != nil {
 		u.msg = "The port was not changed: " + err.Error()
 	} else {
-		u.play = u.c.PlayItems()
+		u.reloadPlay()
 	}
 	u.closePicker()
 }

@@ -329,6 +329,10 @@ func (d *device) syncAnswering(t *testing.T, yes bool) (ctl.Job, []string) {
 	for {
 		j := d.c.Job()
 		if j.Finished {
+			last := j.Log[len(j.Log)-1]
+			if !strings.HasPrefix(last, "Done: ") && !strings.HasPrefix(last, "Stopped: ") && !strings.HasPrefix(last, "Not finished: ") {
+				t.Errorf("the log ends with %q", last)
+			}
 			return j, asked
 		}
 		if j.Ask != nil {

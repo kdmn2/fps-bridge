@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"fps-bridge/internal/fetch"
@@ -85,38 +86,29 @@ func (b BaseGame) Flag() string {
 }
 
 // BaseGames finds base games in one base folder by the SHA-256 of their identifying file
-// (pak0.pak for Quake); it hashes each folder's file once.
+// (pak0.pak for Quake); it hashes a folder's file once, and other folders' only when the
+// usual one is not it.
 type BaseGames struct {
 	BaseDir string
 	Spec    *Spec
-	bySum   map[string]string // sha256 -> folder name
-	ident   string            // the file bySum was built from
+	ident   string            // the file sums are of
+	sums    map[string]string // folder name -> SHA-256 of its ident, "" without one
 }
 
-func (x *BaseGames) index() {
-	if x.bySum != nil {
-		return
+// sum is the SHA-256 of the identifying file in a folder of the base folder.
+func (x *BaseGames) sum(folder string) string {
+	s, ok := x.sums[folder]
+	if !ok {
+		if file := fsutil.FindFold(filepath.Join(x.BaseDir, folder), x.ident); file != "" {
+			s, _ = fetch.HashFile(file)
+		}
+		x.sums[folder] = s
 	}
-	x.bySum = map[string]string{}
-	ents, _ := os.ReadDir(x.BaseDir)
-	for _, e := range ents {
-		if !e.IsDir() && e.Type()&os.ModeSymlink == 0 {
-			continue
-		}
-		pak := fsutil.FindFold(filepath.Join(x.BaseDir, e.Name()), x.ident)
-		if pak == "" {
-			continue
-		}
-		if sum, err := fetch.HashFile(pak); err == nil {
-			if _, dup := x.bySum[sum]; !dup {
-				x.bySum[sum] = e.Name()
-			}
-		}
-	}
+	return s
 }
 
 // Rescan makes the next look hash the files again, after one was replaced.
-func (x *BaseGames) Rescan() { x.bySum = nil }
+func (x *BaseGames) Rescan() { x.sums = map[string]string{} }
 
 // WrongVersion reports that the base game is there with an identifying file that is none of the
 // trusted versions.
@@ -150,38 +142,36 @@ func (x *BaseGames) FindIn(id, title, folder, ident string, trusted []string) (B
 			ident = "liblist.gam" // expansions have no halflife.wad of their own
 		}
 	}
-	if x.ident != ident {
-		x.ident, x.bySum = ident, nil
-	}
-	if len(trusted) > 0 {
-		x.index()
-		for _, t := range trusted {
-			if f, ok := x.bySum[strings.ToLower(strings.TrimSpace(t))]; ok {
-				return BaseGame{ID: id, Folder: f}, nil
-			}
-		}
-		return BaseGame{}, x.mismatch(name, folder, ident)
+	if x.ident != ident || x.sums == nil {
+		x.ident = ident
+		x.Rescan()
 	}
 	dir := fsutil.FindFold(x.BaseDir, folder)
-	if dir == "" || fsutil.FindFold(dir, ident) == "" {
-		return BaseGame{}, fmt.Errorf("needs %s, but %s has no %s", name, filepath.Join(x.BaseDir, folder), ident)
+	if len(trusted) == 0 {
+		if dir == "" || fsutil.FindFold(dir, ident) == "" {
+			return BaseGame{}, fmt.Errorf("needs %s, but %s has no %s", name, filepath.Join(x.BaseDir, folder), ident)
+		}
+		return BaseGame{ID: id, Folder: filepath.Base(dir)}, nil
 	}
-	return BaseGame{ID: id, Folder: filepath.Base(dir)}, nil
-}
-
-// mismatch explains why no trusted hash matched: the usual folder holds another version of the
-// identifying file (its hash, ready to add on the server), or the game is not there at all.
-func (x *BaseGames) mismatch(name, folder, ident string) error {
-	if dir := fsutil.FindFold(x.BaseDir, folder); dir != "" {
-		if p := fsutil.FindFold(dir, ident); p != "" {
-			for sum, f := range x.bySum {
-				if f == filepath.Base(dir) {
-					return &WrongVersion{Name: name, Path: p, Sum: sum}
-				}
-			}
+	is := func(f string) bool {
+		sum := x.sum(f)
+		return sum != "" && slices.ContainsFunc(trusted, func(t string) bool { return strings.EqualFold(strings.TrimSpace(t), sum) })
+	}
+	if dir != "" && is(filepath.Base(dir)) {
+		return BaseGame{ID: id, Folder: filepath.Base(dir)}, nil
+	}
+	ents, _ := os.ReadDir(x.BaseDir)
+	for _, e := range ents {
+		if (e.IsDir() || e.Type()&os.ModeSymlink != 0) && is(e.Name()) {
+			return BaseGame{ID: id, Folder: e.Name()}, nil
 		}
 	}
-	return fmt.Errorf("needs %s, but %s has no %s (copy the game there, or, if it is not sold "+
+	// The usual folder holds another version of the file (its hash, ready to add on the server), or
+	// the game is not there at all.
+	if dir != "" && x.sum(filepath.Base(dir)) != "" {
+		return BaseGame{}, &WrongVersion{Name: name, Path: fsutil.FindFold(dir, ident), Sum: x.sum(filepath.Base(dir))}
+	}
+	return BaseGame{}, fmt.Errorf("needs %s, but %s has no %s (copy the game there, or, if it is not sold "+
 		"commercially, store its files on the server's %s page)", name, x.BaseDir,
 		filepath.Join(folder, ident), name)
 }

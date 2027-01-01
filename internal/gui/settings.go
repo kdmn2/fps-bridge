@@ -159,6 +159,17 @@ func (u *ui) rowEditor(label, hint string, ed *widget.Editor) setRow {
 }
 
 // rowPath is a field for a folder or a file, which can be looked for instead of typed.
+// rowField and rowFieldPath are the rows of a setting among u.fields.
+func (u *ui) rowField(i int) setRow {
+	f := u.fields[i]
+	return u.rowEditor(f.label, f.hint, &f.editor)
+}
+
+func (u *ui) rowFieldPath(i int, ask pathAsk) setRow {
+	f := u.fields[i]
+	return u.rowPath(f.label, f.hint, &f.editor, ask)
+}
+
 func (u *ui) rowPath(label, hint string, ed *widget.Editor, ask pathAsk) setRow {
 	return setRow{focus: true, pair: true, w: func(gtx layout.Context, item int) layout.Dimensions {
 		b := u.clk(fmt.Sprintf("browse:%p", ed))
@@ -210,20 +221,19 @@ func (u *ui) rowChoice(key string, on bool, text, sub string, pick func()) setRo
 
 func (u *ui) doomRows() []setRow {
 	g := config.GameDoom
-	f := func(i int) *widget.Editor { return &u.fields[i].editor }
-	fl := func(i int) string { return u.fields[i].label }
 	cfg := u.c.Config()
 	rows := []setRow{u.gameHead(g), u.rowHead("Game folder"),
-		u.rowPath(fl(4), u.fields[4].hint, f(4), askIWADs("IWAD folder")),
-		u.rowEditor(fl(2), u.fields[2].hint, f(2)),
+		u.rowFieldPath(fIWADDir, askIWADs("IWAD folder")),
+		u.rowField(fIWAD),
 		u.rowHead("Port that starts Doom maps"),
 		u.rowLabel("A map keeps the port it was first played with. Choose another one for it on the Play page. Maps that need ZDoom's features start with UZDoom or its kind.", muted, 15)}
-	cur := strings.TrimSpace(f(1).Text())
+	port := &u.fields[fEngine].editor
+	cur := strings.TrimSpace(port.Text())
 	auto := "The first of the list that works"
 	if p := cfg.GamePort(g); p != nil && cur == "" {
 		auto = "Now " + p.Label()
 	}
-	rows = append(rows, u.rowChoice("e:", cur == "", "Automatic", auto, func() { f(1).SetText("") }))
+	rows = append(rows, u.rowChoice("e:", cur == "", "Automatic", auto, func() { port.SetText("") }))
 	for _, v := range cfg.For(g).Ports {
 		p := cfg.DoomPort(v)
 		if p == nil {
@@ -234,7 +244,7 @@ func (u *ui) doomRows() []setRow {
 		if !usable {
 			where = "Not usable: " + v.Problem()
 		}
-		r := u.rowChoice("e:"+name, strings.EqualFold(cur, name), label, where, func() { f(1).SetText(name) })
+		r := u.rowChoice("e:"+name, strings.EqualFold(cur, name), label, where, func() { port.SetText(name) })
 		if usable && portset.SchemeFor(v) != nil {
 			r = u.withSettings(r, g, label)
 		}
@@ -247,7 +257,7 @@ func (u *ui) doomRows() []setRow {
 		u.rowButton("b:ports", "More about the ports: add one by its path, launch options…", func() { u.portsNav.Click() }),
 		u.rowButton("b:launchset", "Launch settings for every port…", func() { u.launchNav.Click() }),
 		u.rowHead("Saved games"),
-		u.rowPath(fl(5), u.fields[5].hint, f(5), pathAsk{title: "Saves folder"}),
+		u.rowFieldPath(fSavesDir, pathAsk{title: "Saves folder"}),
 		u.rowToggle("t:sep", &u.sepSaves.Value, "Keep each map's saved games in its own folder", ""),
 	)
 }
@@ -303,7 +313,7 @@ func (u *ui) addGamePort(g string) {
 func (u *ui) scanGamePorts(g string) {
 	added, err := u.c.ScanGamePorts(g)
 	u.setStatus = scanStatus(config.GameTitle(g), added, err)
-	u.play = u.c.PlayItems()
+	u.reloadPlay()
 }
 
 func scanStatus(title string, added []string, err error) string {
@@ -358,8 +368,6 @@ func (u *ui) copySettings(from string) {
 
 // serverRows is the Saves and server page.
 func (u *ui) serverRows() []setRow {
-	f := func(i int) *widget.Editor { return &u.fields[i].editor }
-	fl := func(i int) string { return u.fields[i].label }
 	tok, stok := "API token", "Saves token (from the server's API page; enables save sync)"
 	if u.tokenSet {
 		tok += " (saved; leave blank to keep)"
@@ -370,10 +378,10 @@ func (u *ui) serverRows() []setRow {
 	rows := append([]setRow{u.pageHead("Saves and server", "Where maps come from, and where your saves go.")}, u.conflictRows()...)
 	return append(rows,
 		u.rowHead("Server"),
-		u.rowEditor(fl(0), u.fields[0].hint, f(0)),
+		u.rowField(fServer),
 		u.rowEditor(tok, "", &u.token),
 		u.rowEditor(stok, "", &u.savesTok),
-		u.rowEditor(fl(6), u.fields[6].hint, f(6)),
+		u.rowField(fDevice),
 		u.rowHead("Saves"),
 		u.rowToggle("t:auto", &u.autoSaves.Value, "Sync saves automatically when FPS Bridge opens", "needs the saves token"),
 		u.rowToggle("t:device", &u.deviceSaves.Value, "Keep this device's saves apart",
@@ -402,8 +410,8 @@ func (u *ui) serverRows() []setRow {
 			u.checkUpdate()
 		}),
 		u.rowHead("This device"),
-		u.rowPath(fl(3), "", f(3), pathAsk{title: "Download folder"}),
-		u.rowEditor(fl(7), u.fields[7].hint, f(7)),
+		u.rowFieldPath(fLibrary, pathAsk{title: "Download folder"}),
+		u.rowField(fSize),
 		u.rowToggle("t:verify", &u.verifyFiles.Value, "Check installed files on every sync",
 			"re-downloads or re-unpacks whatever differs from the manager; slower, most of all with big Quake mods"),
 	)

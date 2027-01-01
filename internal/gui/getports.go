@@ -137,7 +137,7 @@ func offerName(o ctl.PortOffer) string {
 
 // portChanged lets the open pages follow a port whose program is another one now.
 func (u *ui) portChanged(g string) {
-	u.play = u.c.PlayItems()
+	u.reloadPlay()
 	if g == config.GameDoom {
 		if u.screen == screenPorts {
 			u.loadPorts()

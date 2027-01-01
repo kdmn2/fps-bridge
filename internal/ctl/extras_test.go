@@ -42,11 +42,11 @@ func TestPicturesAndPlayTimes(t *testing.T) {
 		}}}
 	}
 	os.MkdirAll(config.DataDir(), 0o755)
-	if !c.UpdatePictures(ctx, lib("ss_1")) || c.UpdatePictures(ctx, lib("ss_1")) || hits != 1 || filepath.Base(PictureOf("a")) != "a.ss_1.webp" || PictureOf("b") != "" {
-		t.Fatalf("pictures: %d %q", hits, PictureOf("a"))
+	if !c.UpdatePictures(ctx, lib("ss_1")) || c.UpdatePictures(ctx, lib("ss_1")) || hits != 1 || filepath.Base(pictures()["a"]) != "a.ss_1.webp" || pictures()["b"] != "" {
+		t.Fatalf("pictures: %d %q", hits, pictures()["a"])
 	}
-	if !c.UpdatePictures(ctx, lib("ss_2")) || filepath.Base(PictureOf("a")) != "a.ss_2.webp" {
-		t.Fatalf("a new main image: %q", PictureOf("a"))
+	if !c.UpdatePictures(ctx, lib("ss_2")) || filepath.Base(pictures()["a"]) != "a.ss_2.webp" {
+		t.Fatalf("a new main image: %q", pictures()["a"])
 	}
 
 	if err := c.UpdatePlayTotals(ctx); err != nil {

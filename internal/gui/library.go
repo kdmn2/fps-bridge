@@ -3,10 +3,11 @@ package gui
 import (
 	"context"
 	"fmt"
-	"gioui.org/f32"
 	"image"
 	"image/color"
 	"time"
+
+	"gioui.org/f32"
 
 	"gioui.org/font"
 	"gioui.org/layout"
@@ -93,7 +94,7 @@ func (u *ui) reload() {
 func (u *ui) refresh() {
 	u.gen++
 	gen := u.gen
-	u.play = u.c.PlayItems()
+	u.reloadPlay()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
@@ -122,7 +123,7 @@ func (u *ui) refresh() {
 				u.checked, u.loaded = sel, true
 			}
 			u.takeSent(sent)
-			u.play = u.c.PlayItems() // with the play times just fetched
+			u.reloadPlay() // with the play times just fetched
 		}
 		u.w.Invalidate()
 		if err == nil {
@@ -131,7 +132,7 @@ func (u *ui) refresh() {
 			if u.c.UpdatePictures(pctx, lib) {
 				pending <- func() {
 					if gen == u.gen {
-						u.play = u.c.PlayItems()
+						u.reloadPlay()
 					}
 				}
 				u.w.Invalidate()

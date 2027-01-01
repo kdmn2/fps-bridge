@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -365,6 +366,32 @@ type Editor struct {
 	title string // that mod
 
 	direct *direct // a port with one settings file for every map, else nil
+	seen   *seen   // the lines above, read; nil after a change
+}
+
+// seen holds the settings and keys in an Editor's lines: a page asks for dozens in every frame.
+type seen struct {
+	own, shared, device, last map[string]string // variables
+	binds                     map[string]string // key -> command, of all of them
+}
+
+func (e *Editor) look() *seen {
+	if e.seen == nil {
+		own := Loose(e.kept.own)
+		s := &seen{own: own.vars(), shared: e.kept.shared.vars(), device: e.kept.device.vars(), last: e.last.vars(), binds: map[string]string{}}
+		if !e.kept.shared.unbinds() {
+			s.binds = e.last.binds()
+		}
+		maps.Copy(s.binds, e.kept.shared.binds())
+		maps.Copy(s.binds, own.binds())
+		e.seen = s
+	}
+	return e.seen
+}
+
+func (e *Editor) save() error {
+	e.seen = nil
+	return e.kept.save(e.Port)
 }
 
 // Edit opens the settings of p.
@@ -406,18 +433,15 @@ func (e *Editor) Value(s *Setting) string {
 		}
 		return s.Default
 	}
-	if v, ok := Loose(e.kept.own).vars()[s.Var]; ok {
-		return v
-	}
-	ls := e.kept.shared
+	now := e.look()
+	mine := now.shared
 	if s.Device {
-		ls = e.kept.device
+		mine = now.device
 	}
-	if v, ok := ls.vars()[s.Var]; ok {
-		return v
-	}
-	if v, ok := e.last.vars()[s.Var]; ok {
-		return v
+	for _, vars := range []map[string]string{now.own, mine, now.last} {
+		if v, ok := vars[s.Var]; ok {
+			return v
+		}
 	}
 	return s.Default
 }
@@ -447,7 +471,7 @@ func (e *Editor) Set(s *Setting, value string) error {
 		e.kept.shared = e.kept.shared.set(s.Var, value)
 	}
 	e.ownTo(s.Var, value)
-	return e.kept.save(e.Port)
+	return e.save()
 }
 
 // StartTilting switches aiming by tilting on in a port that comes with it off. Where it is on
@@ -480,7 +504,7 @@ func (e *Editor) ownTo(name, value string) {
 // for the keys and settings the bridge does not show too.
 func (e *Editor) start() {
 	if len(e.kept.shared) == 0 && len(e.last) > 0 {
-		e.kept.shared = e.shareable(e.last)
+		e.kept.shared, e.seen = e.shareable(e.last), nil
 		e.kept.from = e.title + ", " + time.Now().Format("2 Jan 2006 15:04")
 	}
 }
@@ -503,27 +527,13 @@ func (e *Editor) CopyLast() (from string, err error) {
 		return "", ErrNoConfig
 	}
 	e.kept.shared, e.kept.from = ls, e.title+", "+time.Now().Format("2 Jan 2006 15:04")
-	return e.title, e.kept.save(e.Port)
+	return e.title, e.save()
 }
 
 // Drop stops using all of it: each mod keeps the settings it has.
 func (e *Editor) Drop() error {
 	e.kept = kept{}
-	return e.kept.save(e.Port)
-}
-
-func (e *Editor) allBinds() map[string]string {
-	out := map[string]string{}
-	if !e.kept.shared.unbinds() {
-		out = e.last.binds()
-	}
-	for k, c := range e.kept.shared.binds() {
-		out[k] = c
-	}
-	for k, c := range Loose(e.kept.own).binds() {
-		out[k] = c
-	}
-	return out
+	return e.save()
 }
 
 // Keys are the keys (or gamepad buttons) that do cmd.
@@ -532,7 +542,7 @@ func (e *Editor) Keys(cmd string, pad bool) []string {
 		return e.direct.shownKeys(cmd, pad)
 	}
 	var out []string
-	for k, c := range e.allBinds() {
+	for k, c := range e.look().binds {
 		if strings.EqualFold(c, cmd) && IsPadKey(k) == pad && !strings.HasSuffix(k, "_ALT") {
 			out = append(out, k)
 		}
@@ -548,7 +558,7 @@ func (e *Editor) Bind(cmd, key string) (was string, err error) {
 		return e.direct.bind(cmd, normalKey(key))
 	}
 	key = normalKey(key)
-	was = e.allBinds()[key]
+	was = e.look().binds[key]
 	if strings.EqualFold(was, cmd) {
 		was = ""
 	}
@@ -557,7 +567,7 @@ func (e *Editor) Bind(cmd, key string) (was string, err error) {
 	}
 	e.kept.shared = e.kept.shared.bind(key, cmd)
 	e.dropOwnBind(key)
-	return was, e.kept.save(e.Port)
+	return was, e.save()
 }
 
 // Clear frees every key that does cmd.
@@ -568,7 +578,7 @@ func (e *Editor) Clear(cmd string, pad bool) error {
 	if err := e.clear(cmd, pad); err != nil {
 		return err
 	}
-	return e.kept.save(e.Port)
+	return e.save()
 }
 
 func (e *Editor) clear(cmd string, pad bool) error {
@@ -617,7 +627,7 @@ func (e *Editor) SetOwn(text string) error {
 		return nil
 	}
 	e.kept.own = text
-	return e.kept.save(e.Port)
+	return e.save()
 }
 
 // Written lists the kept settings that are not the player's own lines; for a port with one file, those
@@ -822,7 +832,7 @@ func (e *Editor) UseEverywhere(c *Changed) error {
 		}
 		own = own.without(ch.Var, ch.Key)
 	}
-	if err := e.kept.save(e.Port); err != nil {
+	if err := e.save(); err != nil {
 		return err
 	}
 	if c.Gamedir != "" {

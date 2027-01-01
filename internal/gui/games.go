@@ -382,22 +382,17 @@ func (u *ui) gameDirRows(g string) []setRow {
 		typed = typed && d != cur
 	}
 	sub := func(d string) string {
-		if !u.isBaseDir(g, d) {
+		f := u.folder(g, d)
+		if !f.good {
 			return "No " + folder + " here. Copy it here, or choose another folder."
 		}
-		n := 0
-		for _, m := range u.c.GameMods(g) {
-			if m.BaseDir == d && m.AddonOf == "" {
-				n++
-			}
-		}
-		switch n {
+		switch f.mods {
 		case 0:
 			return title + " found"
 		case 1:
 			return title + " found, 1 mod installed"
 		}
-		return title + " found, " + itoa(n) + " mods installed"
+		return title + " found, " + itoa(f.mods) + " mods installed"
 	}
 	if typed {
 		rows = append(rows, u.folderRow(g, cur, sub(cur), true, func() {}))
@@ -450,20 +445,37 @@ func (u *ui) gameDirRows(g string) []setRow {
 		u.rowButton("b:add:"+g, "Add program", add))
 }
 
-// isBaseDir remembers what is in the folders shown, which are looked at in every frame.
-func (u *ui) isBaseDir(g, d string) bool {
+// gameFolder is what a folder chosen for a game holds.
+type gameFolder struct {
+	good bool // the game itself
+	mods int  // those the bridge installed
+}
+
+// folder looks into a game folder once: the page asks in every frame.
+func (u *ui) folder(g, d string) gameFolder {
 	k := g + "|" + d
-	if v, ok := u.baseSeen[k]; ok {
-		return v
+	f, ok := u.folders[k]
+	if !ok {
+		f.good = u.c.IsGameBaseDir(g, d)
+		for _, m := range u.c.GameMods(g) {
+			if m.BaseDir == d && m.AddonOf == "" {
+				f.mods++
+			}
+		}
+		u.folders[k] = f
 	}
-	v := u.c.IsGameBaseDir(g, d)
-	u.baseSeen[k] = v
-	return v
+	return f
+}
+
+// reloadPlay reads what can be played again, after a sync or another change.
+func (u *ui) reloadPlay() {
+	u.play = u.c.PlayItems()
+	clear(u.folders)
 }
 
 // folderRow is a game folder to choose; one without the game in it says so in orange.
 func (u *ui) folderRow(g, dir, sub string, on bool, pick func()) setRow {
-	good := u.isBaseDir(g, dir)
+	good := u.folder(g, dir).good
 	return setRow{focus: true, w: func(gtx layout.Context, item int) layout.Dimensions {
 		b := u.clk("bd:" + g + ":" + dir)
 		for b.Clicked(gtx) {

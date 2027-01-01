@@ -129,11 +129,7 @@ func RememberPort(cfg config.Config, st *state.State, game, mod, portID string, 
 }
 
 // SeedMapPorts gives the maps played before ports were remembered the one they were last played with.
-func SeedMapPorts() error {
-	st, err := state.Load(config.DataDir())
-	if err != nil {
-		return err
-	}
+func SeedMapPorts(st *state.State) error {
 	return st.SeedMapPorts(func(first func(game, id string, p state.PortRef)) {
 		for _, p := range playlog.Open(config.DataDir()).Plays() {
 			if p.Failed && p.Seconds < int(longPlay/time.Second) || p.Port == "couch-doom" || p.Port == "couch-quake" || p.Port == "" {
@@ -278,7 +274,11 @@ func (c *Controller) ChoosePort(game, id, label string) error {
 // Upgrade does, once, what a newer bridge has to change about what an older one left: it is called
 // at every start. note is for the player.
 func Upgrade(cfg *config.Config, cfgPath string) (note string, err error) {
-	serr := SeedMapPorts()
-	note, err = ForgetCouchDoom(cfg, cfgPath)
+	st, err := state.Load(config.DataDir())
+	if err != nil {
+		return "", err
+	}
+	serr := SeedMapPorts(st)
+	note, err = ForgetCouchDoom(cfg, st, cfgPath)
 	return note, errors.Join(serr, err)
 }

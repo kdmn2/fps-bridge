@@ -6,14 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"sync"
 
 	"fps-bridge/internal/bmm"
 	"fps-bridge/internal/config"
 	"fps-bridge/internal/doomports"
-	"fps-bridge/internal/quake"
 	"fps-bridge/internal/runner"
 	"fps-bridge/internal/savesync"
 	"fps-bridge/internal/state"
@@ -96,6 +94,14 @@ func (c *Controller) mutate(fn func(*Job)) {
 	fn(&c.job)
 	c.mu.Unlock()
 	c.changed()
+}
+
+// downloaded counts bytes as they come in. That is every few KB, so it tells nobody: whoever shows
+// the job looks at it again by themselves while it runs.
+func (c *Controller) downloaded(n int64) {
+	c.mu.Lock()
+	c.job.Done += n
+	c.mu.Unlock()
 }
 
 // askBase puts a question of the running sync into the job and waits for Answer. A cancelled sync
@@ -185,27 +191,12 @@ func (c *Controller) CheckSaves(ctx context.Context) (p savesync.Pending, ok boo
 // RunningPort returns the name of a configured source port that is running right now, or "".
 // Saves are not synced while one is, because its files may be half written.
 func RunningPort(cfg config.Config) string {
-	gamePorts := append([]quake.Port{}, cfg.Quake.Ports...)
-	for _, g := range cfg.Games {
-		if g != nil {
-			gamePorts = append(gamePorts, g.Ports...)
-		}
-	}
-	for _, p := range gamePorts {
-		if n := p.ProcessName(); n != "" && runner.ProcessRunning(n) {
-			return p.Name
-		}
-	}
-	for _, p := range cfg.Ports {
-		name := strings.ToLower(filepath.Base(p.Path))
-		if name == "." || name == "" {
-			continue
-		}
-		if len(name) > 15 { // the kernel truncates process names to 15 characters
-			name = name[:15]
-		}
-		if runner.ProcessRunning(name) {
-			return p.Name
+	running := runner.Processes()
+	for _, g := range config.AllGames {
+		for _, p := range cfg.For(g).Ports {
+			if n := p.ProcessName(); n != "" && n != "." && running.Any(n) {
+				return p.Name
+			}
 		}
 	}
 	return ""

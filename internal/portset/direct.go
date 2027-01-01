@@ -250,10 +250,8 @@ func (d *direct) drop(section, name string) {
 // when it ends, so there must be none.
 func (d *direct) edit(fn func() error) error {
 	// An AppImage runs the program under its own name, not the file's.
-	for _, n := range []string{d.port.ProcessName(), config.Slug(d.port.Name)} {
-		if n != "" && runner.ProcessRunning(n) {
-			return errors.New(d.port.Name + " is running and would undo it: quit it first")
-		}
+	if runner.Processes().Any(d.port.ProcessName(), config.Slug(d.port.Name)) {
+		return errors.New(d.port.Name + " is running and would undo it: quit it first")
 	}
 	if err := d.read(); err != nil {
 		return err

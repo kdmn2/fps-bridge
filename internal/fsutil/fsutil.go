@@ -55,6 +55,14 @@ func Home() string {
 	return "."
 }
 
+// Self is the program to start for another copy of this one: the AppImage when it runs from one.
+func Self() (string, error) {
+	if p := os.Getenv("APPIMAGE"); p != "" {
+		return filepath.Abs(p)
+	}
+	return os.Executable()
+}
+
 // Exists reports whether path exists.
 func Exists(path string) bool {
 	_, err := os.Stat(path)
