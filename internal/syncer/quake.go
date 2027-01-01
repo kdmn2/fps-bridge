@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"fps-bridge/internal/bmm"
-	"fps-bridge/internal/fetch"
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/quake"
 	"fps-bridge/internal/quakeinstall"
@@ -343,22 +342,26 @@ func resolveQuake(ctx context.Context, d Deps, game string, bases *quake.BaseGam
 	return pl, nil
 }
 
+// sourceOf is a downloaded file of a load order, as the install takes it.
+func sourceOf(e bmm.LoadEntry, zip string) quakeinstall.Source {
+	s := quakeinstall.Source{Zip: zip, Name: e.Name, InstallDir: e.InstallDir}
+	if e.ArchiveRoot != nil {
+		s.Root = *e.ArchiveRoot
+	}
+	return s
+}
+
 func installQuake(ctx context.Context, d Deps, game, basedir string, pl *quakePlan) (state.QuakePackage, error) {
 	m, gd := pl.manifest, pl.gamedir
 	var srcs []quakeinstall.Source
 	var dirs []string
 	seen := map[string]bool{}
 	for _, e := range m.LoadOrder {
-		dir := filepath.Join(d.Cfg.LibraryDir, "releases", fsutil.SafeName(e.ReleaseID))
-		p, err := fetch.Ensure(ctx, d.Client, fetch.File{FileID: e.FileID, Name: e.Name, Size: e.Size, Sha256: e.Sha256}, dir, d.Progress)
+		p, dir, err := fetchEntry(ctx, d, e, d.Progress)
 		if err != nil {
 			return state.QuakePackage{}, err
 		}
-		root := ""
-		if e.ArchiveRoot != nil {
-			root = *e.ArchiveRoot
-		}
-		srcs = append(srcs, quakeinstall.Source{Zip: p, Name: e.Name, Root: root, InstallDir: e.InstallDir})
+		srcs = append(srcs, sourceOf(e, p))
 		if !seen[dir] {
 			seen[dir] = true
 			dirs = append(dirs, dir)

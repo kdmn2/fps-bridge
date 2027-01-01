@@ -95,9 +95,7 @@ func (u *ui) browse(ed *widget.Editor, ask pathAsk) {
 // startDir is the folder to begin in: path itself, or the nearest one around it that exists.
 func startDir(path string) string {
 	home := fsutil.Home()
-	if path == "~" || strings.HasPrefix(path, "~/") {
-		path = filepath.Join(home, path[1:])
-	}
+	path = fsutil.Expand(path)
 	for filepath.IsAbs(path) && path != "/" && inTop(filepath.Clean(path)) {
 		if st, err := os.Stat(path); err == nil && st.IsDir() {
 			return filepath.Clean(path)

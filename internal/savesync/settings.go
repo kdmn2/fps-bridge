@@ -117,12 +117,12 @@ func configTargets(cfg *config.Config, st *state.State, game, home string) []tar
 	if wants(config.GameDoom) {
 		for _, p := range cfg.Ports {
 			if key := config.Slug(p.Name); key != "" && p.ConfigDir != "" {
-				add(target{scope: "engine/" + key, root: runner.SettingsDir(expand(p.ConfigDir)), exts: configExts})
+				add(target{scope: "engine/" + key, root: runner.SettingsDir(fsutil.Expand(p.ConfigDir)), exts: configExts})
 				add(target{scope: "engine/" + key, root: PortSettingsDir(key), exts: []string{"own.cfg"}})
 			}
 		}
 	}
-	for _, g := range []string{config.GameQuake, config.GameQuake2, config.GameHalfLife} {
+	for _, g := range config.GameDirGames {
 		if wants(g) {
 			for _, t := range modConfigTargets(cfg, st, g, home) {
 				add(t)
@@ -148,25 +148,7 @@ func configTargets(cfg *config.Config, st *state.State, game, home string) []tar
 // modConfigTargets are the settings a Quake-family port writes for each installed mod and for the
 // base games, and those the bridge keeps for the port (package portset).
 func modConfigTargets(cfg *config.Config, st *state.State, game, home string) []target {
-	var ports []quake.Port
-	seen := map[string]bool{}
-	addPort := func(p *quake.Port) {
-		if p == nil || p.Problem() != "" {
-			return
-		}
-		if k := config.Slug(p.Name); k != "" && !seen[k] {
-			seen[k] = true
-			ports = append(ports, *p)
-		}
-	}
-	if game == config.GameQuake {
-		addPort(cfg.QuakePort())
-	}
-	all := cfg.For(game).Ports
-	for i := range all {
-		addPort(&all[i])
-	}
-
+	ports := usablePorts(cfg, game)
 	var out []target
 	folder := func(scope, gd, gamedir string, base bool) {
 		if !fsutil.Exists(gd) {
@@ -185,18 +167,11 @@ func modConfigTargets(cfg *config.Config, st *state.State, game, home string) []
 			out = append(out, target{scope: scope, root: root, prefix: config.Slug(p.Name) + "/", exts: names, ask: base && inGame})
 		}
 	}
-	var ids []string
-	for id, p := range st.Quake {
-		if p.GameOf() == game && p.AddonOf == "" && p.BaseDir != "" && p.Gamedir != "" {
-			ids = append(ids, id)
-		}
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
+	for _, id := range modIDs(st, game) {
 		p := st.Quake[id]
 		folder("package/"+id, filepath.Join(p.BaseDir, p.Gamedir), p.Gamedir, false)
 	}
-	if spec, base := quake.SpecFor(game), expand(cfg.For(game).BaseDir); spec != nil && base != "" {
+	if spec, base := quake.SpecFor(game), fsutil.Expand(cfg.For(game).BaseDir); spec != nil && base != "" {
 		folders := spec.Reserved()
 		sort.Strings(folders)
 		for _, f := range folders {
@@ -234,7 +209,7 @@ func foreign(scope, path string, theirs, mine []byte) (data []byte, ok bool) {
 		return nil, false
 	}
 	perMod := strings.HasPrefix(scope, "package/")
-	for _, g := range []string{config.GameQuake, config.GameQuake2, config.GameHalfLife} {
+	for _, g := range config.GameDirGames {
 		perMod = perMod || strings.HasPrefix(scope, "engine/"+g+"-")
 	}
 	if !perMod || !hasExt(name, []string{".cfg"}) {

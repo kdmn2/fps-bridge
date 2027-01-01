@@ -88,30 +88,22 @@ func main() {
 	if flag.Arg(0) == "ports" {
 		os.Exit(ports(ctl.New(*cfgPath, cfg), flag.Args()[1:]))
 	}
-	if flag.Arg(0) == "play" && *game == config.GameBuild && flag.NArg() <= 2 {
-		m := *mod
-		if m == "" {
-			m = flag.Arg(1)
-		}
-		os.Exit(playBuild(cfg, m, *portID, *mapName))
-	}
-	if flag.Arg(0) == "play" && *game != config.GameDoom && flag.NArg() <= 2 {
+	if flag.Arg(0) == "play" && flag.NArg() <= 2 {
 		m := *mod
 		if m == "" {
 			m = flag.Arg(1) // also accepted as a word: play --game quake ad
 		}
+		switch *game {
+		case config.GameDoom:
+			if m == "" {
+				fmt.Fprintln(os.Stderr, "say which map: fps-bridge play --mod <package id or title>")
+				os.Exit(2)
+			}
+			os.Exit(playDoom(cfg, m, *portID))
+		case config.GameBuild:
+			os.Exit(playBuild(cfg, m, *portID, *mapName))
+		}
 		os.Exit(playQuake(cfg, *game, m, *portID))
-	}
-	if flag.Arg(0) == "play" && flag.NArg() <= 2 {
-		m := *mod
-		if m == "" {
-			m = flag.Arg(1)
-		}
-		if m == "" {
-			fmt.Fprintln(os.Stderr, "say which map: fps-bridge play --mod <package id or title>")
-			os.Exit(2)
-		}
-		os.Exit(playDoom(cfg, m, *portID))
 	}
 	if flag.NArg() == 0 {
 		gui.Run(ctl.New(*cfgPath, cfg), note)
@@ -284,7 +276,7 @@ func playQuake(cfg *config.Config, game, mod, portID string) int {
 		watch = ctl.WatchSettings(*cfg, st, game, mod, portID)
 		wantGyro = ctl.WantsGyro(*cfg, st, game, mod, portID)
 		return c, err
-	}, &wantGyro)
+	}, &wantGyro, nil)
 }
 
 // playBuild syncs Build saves, runs the best port on a downloaded package, waits, and syncs again.
@@ -303,15 +295,7 @@ func playBuild(cfg *config.Config, mod, portID, mapName string) int {
 	// The ports share one save folder across mods: the package gets its own saves while it plays.
 	swap := ctl.BuildSaveSwap(*cfg, st, mod, name, fsutil.Home())
 	fmt.Println("Starting", strings.Join(cmd.Args, " "))
-	syncSaves := func() int {
-		if cfg.ServerURL == "" || cfg.SavesToken == "" {
-			fmt.Println("Saves sync is not set up; skipped")
-			return 0
-		}
-		return headlessSaves(cfg, "", "", config.GameBuild)
-	}
-	defer report(cfg)
-	return ctl.RunBetweenSaves(name, ctl.RememberPort(*cfg, st, rec.Game, mod, portID, ctl.Recorded(*cfg, rec, func() (*exec.Cmd, error) { return cmd, nil }, nil)), syncSaves, swap, os.Stderr)
+	return runBetweenSaves(cfg, st, rec, mod, portID, func() (*exec.Cmd, error) { return cmd, nil }, nil, swap)
 }
 
 // playDoom syncs Doom saves, runs a port on a downloaded map, waits for it, and syncs saves again.
@@ -335,11 +319,11 @@ func playDoom(cfg *config.Config, mod, portID string) int {
 	}
 	fmt.Println("Starting", strings.Join(cmd.Args, " "))
 	wantGyro := ctl.WantsGyro(*cfg, st, config.GameDoom, mod, portID)
-	return runBetweenSaves(cfg, st, rec, mod, portID, command, &wantGyro)
+	return runBetweenSaves(cfg, st, rec, mod, portID, command, &wantGyro, nil)
 }
 
-// runBetweenSaves syncs the game's saves, runs cmd, and syncs them again.
-func runBetweenSaves(cfg *config.Config, st *state.State, rec playlog.Play, mod, portID string, cmd func() (*exec.Cmd, error), wantGyro *bool) int {
+// runBetweenSaves syncs the game's saves, runs cmd, and syncs them again (see ctl.RunBetweenSaves).
+func runBetweenSaves(cfg *config.Config, st *state.State, rec playlog.Play, mod, portID string, cmd func() (*exec.Cmd, error), wantGyro *bool, swap *ctl.SaveSwap) int {
 	syncSaves := func() int {
 		if cfg.ServerURL == "" || cfg.SavesToken == "" {
 			fmt.Println("Saves sync is not set up; skipped")
@@ -348,7 +332,7 @@ func runBetweenSaves(cfg *config.Config, st *state.State, rec playlog.Play, mod,
 		return headlessSaves(cfg, "", "", rec.Game)
 	}
 	defer report(cfg)
-	return ctl.RunBetweenSaves(rec.Port, ctl.RememberPort(*cfg, st, rec.Game, mod, portID, ctl.Recorded(*cfg, rec, cmd, wantGyro)), syncSaves, nil, os.Stderr)
+	return ctl.RunBetweenSaves(rec.Port, ctl.RememberPort(*cfg, st, rec.Game, mod, portID, ctl.Recorded(*cfg, rec, cmd, wantGyro)), syncSaves, swap, os.Stderr)
 }
 
 // report tells the server how the last games went. It is sent again after the next game, or when

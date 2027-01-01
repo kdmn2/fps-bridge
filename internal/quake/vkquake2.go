@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"fps-bridge/internal/fsutil"
 )
 
 // VkQuake2 is the port name of vkQuake2 (https://github.com/kondrak/vkQuake2). It is close to the
@@ -43,12 +45,8 @@ func looksLikeVkQuake2(program string) bool {
 	}
 	dir := filepath.Dir(real)
 	// Yamagi's game library is baseq2/game.so.
-	m, _ := filepath.Glob(filepath.Join(globEscape(dir), "baseq2", "game?*.so"))
+	m, _ := filepath.Glob(filepath.Join(fsutil.GlobEscape(dir), "baseq2", "game?*.so"))
 	return len(m) > 0 && fileExists(filepath.Join(dir, "ref_vk.so"))
-}
-
-func globEscape(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(s)
 }
 
 func fileExists(p string) bool {
@@ -83,17 +81,6 @@ func vkQuake2Args(p Port, l Launch) []string {
 	return append(args, "+set", "cddir", quoted(rel))
 }
 
-// inFolder is the entry of dir called name in any spelling, "" for none.
-func inFolder(dir, name string) string {
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if strings.EqualFold(e.Name(), name) {
-			return filepath.Join(dir, e.Name())
-		}
-	}
-	return ""
-}
-
 func quoted(s string) string {
 	if strings.ContainsAny(s, " \t") {
 		return `"` + s + `"`
@@ -114,7 +101,7 @@ func (l Launch) linksVkQuake2(p Port) bool {
 
 // linkVkQuake2 makes dir ready for the AppImage: a link to the pak0.pak of baseDir.
 func linkVkQuake2(dir, baseDir string) error {
-	pak := inFolder(inFolder(baseDir, "baseq2"), "pak0.pak")
+	pak := fsutil.FindFold(fsutil.FindFold(baseDir, "baseq2"), "pak0.pak")
 	if pak == "" {
 		return errors.New("no baseq2/pak0.pak in " + baseDir)
 	}

@@ -186,9 +186,6 @@ func (k kept) used() bool { return len(k.shared) > 0 || len(Loose(k.own)) > 0 }
 
 func (k kept) save(p quake.Port) error {
 	dir := Dir(config.Slug(p.Name))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
 	text := "// none\n"
 	if k.used() || strings.TrimSpace(k.own) != "" {
 		text = fmt.Sprintf("// %s settings for every mod, kept by FPS Bridge\n", p.Name)
@@ -223,9 +220,6 @@ func writeLines(file string, ls lines) error {
 			return err
 		}
 		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		return err
 	}
 	return writeChanged(file, "// kept by FPS Bridge, on this device only\n"+strings.Join(ls, "\n")+"\n")
 }
@@ -802,9 +796,6 @@ func (w *Watch) Ended() error {
 	w.question.Changes, w.question.At = out, time.Now()
 	b, err := json.MarshalIndent(w.question, "", " ")
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(changedPath()), 0o755); err != nil {
 		return err
 	}
 	return fsutil.WriteFileAtomic(changedPath(), b, 0o644)

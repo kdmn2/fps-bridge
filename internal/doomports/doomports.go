@@ -43,7 +43,7 @@ func Prune(cfg config.Config) config.Config {
 
 // AddPort adds a program by path, guessing its name, family and config folder.
 func AddPort(cfg config.Config, path string) (config.Config, error) {
-	path = strings.TrimSpace(path)
+	path = fsutil.Expand(strings.TrimSpace(path))
 	if why := runner.ProgramProblem(path); why != "" {
 		return cfg, errors.New(why)
 	}

@@ -11,7 +11,6 @@ import (
 	"fps-bridge/internal/bmm"
 	"fps-bridge/internal/build"
 	"fps-bridge/internal/config"
-	"fps-bridge/internal/fetch"
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/state"
 )
@@ -162,8 +161,7 @@ func installBuild(ctx context.Context, d Deps, home string, pkg *bmm.Package, m 
 	bp := state.BuildPackage{Title: pkg.Title, ReleaseID: m.RootReleaseID, BaseGame: g.Slug, Port: pkg.PreferredPort}
 	seen := map[string]bool{}
 	for _, e := range m.LoadOrder {
-		dir := filepath.Join(d.Cfg.LibraryDir, "releases", fsutil.SafeName(e.ReleaseID))
-		p, err := fetch.Ensure(ctx, d.Client, fetch.File{FileID: e.FileID, Name: e.Name, Size: e.Size, Sha256: e.Sha256}, dir, d.Progress)
+		p, dir, err := fetchEntry(ctx, d, e, d.Progress)
 		if err != nil {
 			return state.BuildPackage{}, err
 		}

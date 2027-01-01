@@ -97,16 +97,14 @@ func portOf(cfg config.Config, st *state.State, game, mod, portID string) (id st
 		p, note, err := buildModPort(cfg, st, g, m, portID)
 		return m.PackageID, p, note, err
 	}
-	wants := ""
+	var m QuakeMod
 	if mod != "" {
-		m, err := FindGameMod(st, game, cfg.For(game).BaseDir, mod)
-		if err != nil {
+		if m, err = FindGameMod(st, game, cfg.For(game).BaseDir, mod); err != nil {
 			return "", nil, "", err
 		}
-		id, wants = m.PackageID, m.Port
 	}
-	p, note, err = modPort(cfg, st, game, id, wants, portID)
-	return id, p, note, err
+	p, note, err = modPort(cfg, st, game, m, portID)
+	return m.PackageID, p, note, err
 }
 
 // longPlay is how long a game that ended with an error must have run to count as played.
@@ -189,11 +187,9 @@ func portChoice(cfg config.Config, st *state.State, game, id string) (PortChoice
 		needs := runner.NeedsZDoom(m.Files, g.Engine)
 		look = func(v *quake.Port) (string, bool) {
 			p := cfg.DoomPort(*v)
-			switch {
-			case p == nil:
-				return "not set up", true
-			case !g.Plays(p.Name, p.Family) && g.OwnGame():
-				return "does not play " + g.Title, true
+			switch why := cannotPlay(p, g); {
+			case why != "":
+				return why, true
 			case !g.Plays(p.Name, p.Family), needs && !isZDoom(p):
 				return "the map needs UZDoom or one of its kind", false
 			}

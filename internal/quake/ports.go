@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"fps-bridge/internal/fsutil"
@@ -49,10 +48,6 @@ func FlatpakRoots(home string) []string {
 	return []string{"/var/lib/flatpak/app", filepath.Join(home, ".local/share/flatpak/app")}
 }
 
-var homeRoots = []string{fsutil.PortsFolder, "Apps", "Applications", "Games", "Documents/games", "Downloads", ".local/bin"}
-
-const maxDepth = 3
-
 // ScanPorts looks for the game's ports: programs and AppImages below home's usual folders and in
 // the PATH directories, and Flatpaks in flatpakRoots. The first match of each kind wins.
 func (s *Spec) ScanPorts(home string, pathDirs, flatpakRoots []string) []Port {
@@ -63,7 +58,7 @@ func (s *Spec) ScanPorts(home string, pathDirs, flatpakRoots []string) []Port {
 		if name == "" || dup && !(s.ID == "halflife" && xashAppImage64(was)) {
 			return
 		}
-		if !programExtOK(strings.ToLower(filepath.Base(p))) || runner.ProgramProblem(p) != "" {
+		if !runner.ProgramExtOK(p) || runner.ProgramProblem(p) != "" {
 			return
 		}
 		if yes, ok := is64Bit(p); dup && (yes || !ok) {
@@ -71,14 +66,7 @@ func (s *Spec) ScanPorts(home string, pathDirs, flatpakRoots []string) []Port {
 		}
 		found[name] = Port{Name: name, Path: p}
 	}
-	for _, r := range homeRoots {
-		fsutil.Walk(filepath.Join(home, r), maxDepth, consider)
-	}
-	for _, d := range pathDirs {
-		if d != "" {
-			fsutil.Walk(d, 1, consider)
-		}
-	}
+	runner.WalkPrograms(home, pathDirs, consider)
 	var out []Port
 	if s.ID == "halflife" {
 		// Steam's own Half-Life, started through the steam command.
@@ -178,18 +166,6 @@ func (s *Spec) FlatpakDataDirs(home string) []string {
 		}
 	}
 	return out
-}
-
-// programExtOK rejects data files that share a port's name (ironwail.cfg, quakespasm.pak) on file
-// systems that mark everything executable.
-func programExtOK(base string) bool {
-	ext := filepath.Ext(base)
-	switch ext {
-	case "", ".appimage", ".x86_64", ".bin", ".sh":
-		return true
-	}
-	_, err := strconv.Atoi(strings.TrimPrefix(ext, ".")) // a version, as in ironwail-0.8.0
-	return err == nil
 }
 
 func isDir(p string) bool {

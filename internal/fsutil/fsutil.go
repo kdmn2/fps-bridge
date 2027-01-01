@@ -61,6 +61,37 @@ func Exists(path string) bool {
 	return err == nil
 }
 
+// Expand is path with a leading "~" replaced by the home directory.
+func Expand(path string) string {
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		return filepath.Join(Home(), path[1:])
+	}
+	return path
+}
+
+// FindFold returns the entry of dir whose name matches name ignoring case, or "". Original Steam
+// and CD installs use names such as Id1/PAK0.PAK.
+func FindFold(dir, name string) string {
+	if dir == "" {
+		return ""
+	}
+	if p := filepath.Join(dir, name); Exists(p) {
+		return p
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.EqualFold(e.Name(), name) {
+			return filepath.Join(dir, e.Name())
+		}
+	}
+	return ""
+}
+
+// GlobEscape makes path stand for itself in a filepath.Glob pattern.
+func GlobEscape(path string) string {
+	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(path)
+}
+
 // Walk calls fn for every non-directory below root, descending at most depth levels. Unreadable
 // entries are skipped.
 func Walk(root string, depth int, fn func(path string)) {

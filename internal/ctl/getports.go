@@ -67,11 +67,7 @@ func (c *Controller) PortOffers(ctx context.Context) ([]PortOffer, error) {
 	for _, f := range files {
 		o := PortOffer{File: f, Path: filepath.Join(portsDir(), strings.ToLower(f.Name)+".AppImage")}
 		for _, g := range config.AllGames {
-			spec := quake.SpecFor(g)
-			if g == config.GameBuild {
-				spec = &quake.BuildPorts
-			}
-			if spec != nil {
+			if spec := quake.PortSpec(g); spec != nil {
 				o.Port = spec.KnownPort(f.Name)
 			} else if p, ok := runner.KnownPort("", f.Name); ok && g == config.GameDoom {
 				o.Port = p.Name
@@ -151,9 +147,6 @@ func (c *Controller) GetPort(ctx context.Context, o PortOffer, progress portget.
 	got := gotPorts()
 	got[filepath.Base(o.Path)] = gotPort{Version: o.Version, SHA256: o.SHA256, At: time.Now().UTC()}
 	data, err := json.MarshalIndent(got, "", "  ")
-	if err == nil {
-		err = os.MkdirAll(config.DataDir(), 0o755)
-	}
 	if err == nil {
 		err = fsutil.WriteFileAtomic(gotFile(), data, 0o644)
 	}

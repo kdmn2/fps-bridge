@@ -224,16 +224,11 @@ func resolveCI(root, rel string) (string, bool, error) {
 		if seg == "" || seg == "." || seg == ".." {
 			return "", false, errors.New("not a plain relative path")
 		}
-		name := seg
-		if ents, err := os.ReadDir(cur); err == nil {
-			for _, e := range ents {
-				if strings.EqualFold(e.Name(), seg) {
-					name = e.Name()
-					break
-				}
-			}
+		if found := fsutil.FindFold(cur, seg); found != "" {
+			cur = found
+		} else {
+			cur = filepath.Join(cur, seg)
 		}
-		cur = filepath.Join(cur, name)
 		if i == len(segs)-1 {
 			_, err := os.Lstat(cur)
 			return cur, err == nil, nil

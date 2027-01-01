@@ -279,24 +279,31 @@ func (u *ui) buildRows() []setRow {
 		rows = append(rows, u.rowChoice("p:build:"+label, gs.port == label, "Prefer "+label, sub+" (for the games it runs)", func() { gs.port = label }))
 	}
 	rows = append(rows, u.offerRows(g)...)
-	add := func() {
-		if err := u.c.AddBuildPort(gs.addPath.Text()); err != nil {
-			u.setStatus = "Could not add: " + err.Error()
-		} else {
-			u.setStatus = "Added."
-			gs.addPath.SetText("")
-		}
-	}
+	add := func() { u.addGamePort(g) }
 	rows = append(rows,
-		u.rowButton("b:scan:build", "Find Build ports on this device", func() {
-			added, err := u.c.ScanBuildPorts()
-			u.setStatus = scanStatus("Build", added, err)
-		}),
+		u.rowButton("b:scan:build", "Find Build ports on this device", func() { u.scanGamePorts(g) }),
 		u.rowPath("Add a port program by path", "", &gs.addPath, askProgram("Add a Build port", add)),
 		u.rowButton("b:add:build", "Add program", add),
 		u.rowEditor("Extra arguments for every Build launch", "", &gs.args),
 	)
 	return rows
+}
+
+// addGamePort adds the program typed on a game's page to its ports.
+func (u *ui) addGamePort(g string) {
+	gs := u.gameSet(g)
+	if err := u.c.AddGamePort(g, gs.addPath.Text()); err != nil {
+		u.setStatus = "Could not add: " + err.Error()
+		return
+	}
+	u.setStatus = "Added."
+	gs.addPath.SetText("")
+}
+
+func (u *ui) scanGamePorts(g string) {
+	added, err := u.c.ScanGamePorts(g)
+	u.setStatus = scanStatus(config.GameTitle(g), added, err)
+	u.play = u.c.PlayItems()
 }
 
 func scanStatus(title string, added []string, err error) string {

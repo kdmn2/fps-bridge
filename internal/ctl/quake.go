@@ -72,11 +72,11 @@ func FindGameMod(st *state.State, game, basedir, name string) (QuakeMod, error) 
 	return QuakeMod{}, fmt.Errorf("no installed %s mod named %q", config.GameTitle(game), name)
 }
 
-// modPort is the port a mod starts with: the one asked for, else the one settled for it, else the
+// modPort is the port a mod starts with (the zero mod is the game itself): the one asked for, else the one settled for it, else the
 // game's default. note is for the player.
-func modPort(cfg config.Config, st *state.State, game, id, wants, portID string) (p *quake.Port, note string, err error) {
+func modPort(cfg config.Config, st *state.State, game string, m QuakeMod, portID string) (p *quake.Port, note string, err error) {
 	if portID == "" {
-		if p, _, note = settledPort(cfg, st, game, id, wants, anyPort); p != nil {
+		if p, _, note = settledPort(cfg, st, game, m.PackageID, m.Port, anyPort); p != nil {
 			return p, note, nil
 		}
 	}
@@ -95,17 +95,18 @@ func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID strin
 		return nil, "", fmt.Errorf("%s is not a game installed into a mod folder", game)
 	}
 	l := quake.Launch{Spec: spec, BaseDir: gs.BaseDir, Extra: gs.Args}
+	var m QuakeMod
 	if mod != "" {
-		m, err := FindGameMod(st, game, gs.BaseDir, mod)
-		if err != nil {
+		var err error
+		if m, err = FindGameMod(st, game, gs.BaseDir, mod); err != nil {
 			return nil, "", err
 		}
-		l = quake.Launch{Spec: spec, BaseDir: m.BaseDir, Gamedir: m.Gamedir, BaseGame: m.BaseGame, StartMap: m.startMap(), Extra: gs.Args}
+		l.BaseDir, l.Gamedir, l.BaseGame, l.StartMap = m.BaseDir, m.Gamedir, m.BaseGame, m.startMap()
 	}
 	if l.BaseDir == "" {
 		return nil, "", fmt.Errorf("the %s base folder is not set (Settings, in %s mode)", spec.Title, spec.Title)
 	}
-	_, p, _, err := portOf(cfg, st, game, mod, portID)
+	p, _, err := modPort(cfg, st, game, m, portID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -161,7 +162,7 @@ func PrepareGamePlay(cfg config.Config, st *state.State, game, mod, portID strin
 	if err != nil {
 		return err
 	}
-	_, p, _, err := portOf(cfg, st, game, mod, portID)
+	p, _, err := modPort(cfg, st, game, m, portID)
 	if err != nil {
 		return err
 	}
@@ -212,7 +213,7 @@ func RunBetweenSaves(name string, run func() error, syncSaves func() int, swap *
 // ScanGamePorts looks for a game's ports on this device, adds the new ones and drops listed ones
 // that are gone. It returns the labels of those added.
 func (c *Controller) ScanGamePorts(game string) ([]string, error) {
-	spec := quake.SpecFor(game)
+	spec := quake.PortSpec(game)
 	if spec == nil {
 		return nil, fmt.Errorf("no port list for %s", game)
 	}
@@ -256,17 +257,13 @@ func containsFlatpak(ps []quake.Port, id string) bool {
 	return false
 }
 
-// AddGamePort adds a port program of a gamedir game by path.
+// AddGamePort adds a port program of a game by path.
 func (c *Controller) AddGamePort(game, path string) error {
-	spec := quake.SpecFor(game)
+	spec := quake.PortSpec(game)
 	if spec == nil {
 		return fmt.Errorf("no port list for %s", game)
 	}
-	path = strings.TrimSpace(path)
-	if strings.HasPrefix(path, "~/") {
-		path = filepath.Join(fsutil.Home(), path[2:])
-	}
-	p := spec.PortFromPath(path)
+	p := spec.PortFromPath(fsutil.Expand(strings.TrimSpace(path)))
 	if prob := p.Problem(); prob != "" {
 		return errors.New(prob)
 	}
@@ -288,10 +285,7 @@ func (c *Controller) IsGameBaseDir(game, dir string) bool {
 	if spec == nil {
 		return false
 	}
-	if dir == "~" || strings.HasPrefix(dir, "~/") {
-		dir = filepath.Join(fsutil.Home(), strings.TrimPrefix(dir, "~"))
-	}
-	return spec.IsBaseDir(dir)
+	return spec.IsBaseDir(fsutil.Expand(dir))
 }
 
 // GameBaseDirs lists a gamedir game's base folders found on this device, the configured one

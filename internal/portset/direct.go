@@ -133,10 +133,7 @@ func openDirect(cfg *config.Config, p quake.Port) *direct {
 	if dir == "" {
 		return nil
 	}
-	if dir == "~" || strings.HasPrefix(dir, "~/") {
-		dir = filepath.Join(fsutil.Home(), dir[1:])
-	}
-	dir = runner.SettingsDir(dir)
+	dir = runner.SettingsDir(fsutil.Expand(dir))
 	d := &direct{layout: *s.direct, port: p, path: filepath.Join(dir, s.direct.file)}
 	if b, err := os.ReadFile(d.kept(ownFile)); err == nil {
 		d.own = strings.TrimRight(strings.ReplaceAll(string(b), "\r", ""), "\n")
@@ -278,9 +275,6 @@ func (d *direct) edit(fn func() error) error {
 		mode = st.Mode().Perm()
 	}
 	if d.found && !fsutil.Exists(d.before()) {
-		if err := os.MkdirAll(filepath.Dir(d.before()), 0o755); err != nil {
-			return err
-		}
 		if err := fsutil.WriteFileAtomic(d.before(), []byte(was), 0o644); err != nil {
 			return fmt.Errorf("keeping a copy of %s first: %w", d.path, err)
 		}

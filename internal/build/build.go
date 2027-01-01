@@ -78,20 +78,6 @@ func (g *Game) Runs(port string) bool {
 	return false
 }
 
-// findFile returns dir's entry named name, ignoring case, or "".
-func findFile(dir, name string) string {
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return ""
-	}
-	for _, e := range ents {
-		if !e.IsDir() && strings.EqualFold(e.Name(), name) {
-			return filepath.Join(dir, e.Name())
-		}
-	}
-	return ""
-}
-
 // candidates are the folders g's data is usually in: Steam libraries (also on SD cards, with the
 // "gameroot" and "classic" subfolders of some Steam releases), GOG and Heroic folders.
 func (g *Game) candidates(home string) []string {
@@ -131,8 +117,8 @@ func FindData(g *Game, configured, home string, trusted []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, c := range cands {
-		f := findFile(c, g.File)
-		if f == "" {
+		f := fsutil.FindFold(c, g.File)
+		if st, err := os.Stat(f); err != nil || st.IsDir() {
 			continue
 		}
 		key := c
@@ -291,7 +277,7 @@ func (l Launch) Args(p quake.Port) []string {
 	case name == "raze":
 		// Raze finds installed games itself; the data file picks the game.
 		if l.DataDir != "" {
-			args = append(args, "-gamegrp", filepath.Join(l.DataDir, filepath.Base(findFile(l.DataDir, l.Game.File))))
+			args = append(args, "-gamegrp", filepath.Join(l.DataDir, filepath.Base(fsutil.FindFold(l.DataDir, l.Game.File))))
 		}
 		for _, g := range l.Groups {
 			args = append(args, "-file", g)
@@ -306,7 +292,7 @@ func (l Launch) Args(p quake.Port) []string {
 			args = append(args, "-j", l.DataDir)
 		}
 		if name == "eduke32" || name == "rednukem" {
-			if f := findFile(l.DataDir, l.Game.File); f != "" {
+			if f := fsutil.FindFold(l.DataDir, l.Game.File); f != "" {
 				args = append(args, "-gamegrp", filepath.Base(f))
 			}
 		}

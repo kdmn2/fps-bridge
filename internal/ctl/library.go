@@ -459,23 +459,21 @@ func (c *Controller) PlayItems() []PlayItem {
 			title := config.GameTitle(g)
 			if g == config.GameQuake {
 				if _, _, err := GamePlayCommand(cfg, st, g, "", ""); err == nil {
-					_, p, note, _ := portOf(cfg, st, g, "", "")
+					p, note, _ := modPort(cfg, st, g, QuakeMod{}, "")
 					items = append(items, PlayItem{Game: g, Title: title, Sub: "The game itself", Port: p.Label(), Note: note, Ready: true})
 				}
 			}
 			for _, m := range gameMods(st, g, cfg.For(g).BaseDir) {
-				sub := title + " · " + m.Gamedir
+				it := PlayItem{Game: g, ID: m.PackageID, Title: m.Title, Sub: title + " · " + m.Gamedir}
 				if sm := m.startMap(); sm != "" {
-					sub += " · starts at " + sm
+					it.Sub += " · starts at " + sm
 				}
-				it := PlayItem{Game: g, ID: m.PackageID, Title: m.Title}
-				p, note, err := modPort(cfg, st, g, m.PackageID, m.Port, "")
+				p, note, err := modPort(cfg, st, g, m, "")
 				if it.Note = note; err == nil {
 					it.Ready, it.Port = true, p.Label()
 				} else {
 					it.Problem = err.Error()
 				}
-				it.Sub = sub
 				items = append(items, it)
 			}
 		case config.GameBuild:

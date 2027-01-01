@@ -311,50 +311,8 @@ func Unpack(s Source, dir string) ([]string, error) {
 }
 
 func extractZip(s Source, stage string, budget *int64, installed map[string]string) error {
-	zr, err := zip.OpenReader(s.Zip)
-	if err != nil {
-		return fmt.Errorf("%s: not a readable zip: %w", s.Name, err)
-	}
-	defer zr.Close()
-	root := strings.Trim(strings.ReplaceAll(s.Root, `\`, "/"), "/")
-	if root != "" {
-		if _, err := entryPath(root); err != nil {
-			return fmt.Errorf("%s: archive root: %w", s.Name, err)
-		}
-	}
 	count := 0
-	for _, f := range zr.File {
-		name, err := entryPath(f.Name)
-		if err != nil {
-			return fmt.Errorf("%s: %w", s.Name, err)
-		}
-		mode := f.Mode()
-		if mode&fs.ModeSymlink != 0 {
-			return fmt.Errorf("%s: %s is a symbolic link, refused", s.Name, f.Name)
-		}
-		if mode.IsDir() || strings.HasSuffix(name, "/") {
-			continue
-		}
-		if !mode.IsRegular() {
-			return fmt.Errorf("%s: %s is not a regular file, refused", s.Name, f.Name)
-		}
-		if strings.HasPrefix(name, "__MACOSX/") {
-			continue
-		}
-		rel := name
-		if root != "" {
-			if !hasPrefixFold(name, root+"/") {
-				continue // outside the archive root
-			}
-			rel = name[len(root)+1:]
-		}
-		rel = path.Clean(rel)
-		if rel == "." || rel == "" || isMarker(rel) || isAddonMarker(rel) {
-			continue
-		}
-		if s.InstallDir != "" {
-			rel = path.Join(s.InstallDir, rel)
-		}
+	err := eachMember(s, func(f *zip.File, rel string) error {
 		rel = EngineName(rel)
 		if f.UncompressedSize64 > uint64(*budget) {
 			return fmt.Errorf("%s: unpacked files would exceed %d bytes", s.Name, MaxTotal)
@@ -364,20 +322,20 @@ func extractZip(s Source, stage string, budget *int64, installed map[string]stri
 		if prev, ok := installed[low]; ok && prev != rel {
 			os.Remove(filepath.Join(stage, filepath.FromSlash(prev))) // same file, other case: the later one wins
 		}
-		dest := filepath.Join(stage, filepath.FromSlash(rel))
-		if err := writeMember(f, dest); err != nil {
+		if err := writeMember(f, filepath.Join(stage, filepath.FromSlash(rel))); err != nil {
 			return fmt.Errorf("%s: %s: %w", s.Name, f.Name, err)
 		}
 		installed[low] = rel
 		count++
+		return nil
+	})
+	if err != nil || count > 0 {
+		return err
 	}
-	if count == 0 {
-		if root != "" {
-			return fmt.Errorf("%s: no files under %q in the zip", s.Name, root)
-		}
-		return fmt.Errorf("%s: the zip holds no files", s.Name)
+	if root := strings.Trim(strings.ReplaceAll(s.Root, `\`, "/"), "/"); root != "" {
+		return fmt.Errorf("%s: no files under %q in the zip", s.Name, root)
 	}
-	return nil
+	return fmt.Errorf("%s: the zip holds no files", s.Name)
 }
 
 func writeMember(f *zip.File, dest string) error {
@@ -429,7 +387,7 @@ func Remove(basedir, gamedir, packageID string) (kept []string, err error) {
 		os.Remove(l)
 	}
 	// Links quake.NumberPaks made to paks that are gone now.
-	if links, err := filepath.Glob(filepath.Join(strings.NewReplacer(`[`, `\[`, `*`, `\*`, `?`, `\?`).Replace(target), "pak[0-9].pak")); err == nil {
+	if links, err := filepath.Glob(filepath.Join(fsutil.GlobEscape(target), "pak[0-9].pak")); err == nil {
 		for _, l := range links {
 			if _, err := os.Readlink(l); err == nil && !fsutil.Exists(l) {
 				os.Remove(l)

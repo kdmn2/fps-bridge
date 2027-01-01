@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -276,25 +277,21 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, out any) er
 	return json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(out)
 }
 
-// Collections lists every collection with its package IDs.
-func (c *Client) Collections(ctx context.Context) ([]Collection, error) {
+// listAll reads every page of a list. When the catalog changes in between, it starts over.
+func listAll[T any](ctx context.Context, c *Client, path string, q url.Values) ([]T, error) {
+attempts:
 	for attempt := 0; attempt < 3; attempt++ {
-		var all []Collection
-		cursor := ""
-		stale := false
+		var all []T
+		q := maps.Clone(q)
+		q.Set("limit", "200")
 		for {
-			q := url.Values{"limit": {"200"}}
-			if cursor != "" {
-				q.Set("cursor", cursor)
-			}
 			var page struct {
-				Items      []Collection `json:"items"`
-				NextCursor *string      `json:"nextCursor"`
+				Items      []T     `json:"items"`
+				NextCursor *string `json:"nextCursor"`
 			}
-			if err := c.get(ctx, "/collections", q, &page); err != nil {
+			if err := c.get(ctx, path, q, &page); err != nil {
 				if ae, ok := err.(*APIError); ok && ae.Code == "cursor_stale" {
-					stale = true
-					break
+					continue attempts
 				}
 				return nil, err
 			}
@@ -302,13 +299,15 @@ func (c *Client) Collections(ctx context.Context) ([]Collection, error) {
 			if page.NextCursor == nil || *page.NextCursor == "" {
 				return all, nil
 			}
-			cursor = *page.NextCursor
-		}
-		if !stale {
-			break
+			q.Set("cursor", *page.NextCursor)
 		}
 	}
-	return nil, fmt.Errorf("catalog kept changing while listing collections; try again")
+	return nil, fmt.Errorf("catalog kept changing while listing %s; try again", strings.Trim(path, "/"))
+}
+
+// Collections lists every collection with its package IDs.
+func (c *Client) Collections(ctx context.Context) ([]Collection, error) {
+	return listAll[Collection](ctx, c, "/collections", url.Values{})
 }
 
 // ReleasedPackage is what the package list tells about one downloadable package.
@@ -323,48 +322,22 @@ type ReleasedPackage struct {
 // that can actually be downloaded, by ID. A non-empty family limits the list to that family; the
 // filter is also applied here, since older servers ignore the query parameter.
 func (c *Client) ReleasedPackages(ctx context.Context, family string) (map[string]ReleasedPackage, error) {
-	for attempt := 0; attempt < 3; attempt++ {
-		out := map[string]ReleasedPackage{}
-		cursor := ""
-		stale := false
-		for {
-			q := url.Values{"limit": {"200"}}
-			if family != "" {
-				q.Set("family", family)
-			}
-			if cursor != "" {
-				q.Set("cursor", cursor)
-			}
-			var page struct {
-				Items      []Package `json:"items"`
-				NextCursor *string   `json:"nextCursor"`
-			}
-			if err := c.get(ctx, "/packages", q, &page); err != nil {
-				if ae, ok := err.(*APIError); ok && ae.Code == "cursor_stale" {
-					stale = true
-					break
-				}
-				return nil, err
-			}
-			for _, p := range page.Items {
-				f := GameFamily(p.Family)
-				if family != "" && f != family {
-					continue
-				}
-				if p.LatestReleaseID != nil && *p.LatestReleaseID != "" {
-					out[p.PackageID] = ReleasedPackage{Family: f, BaseGame: p.BaseGame, Title: p.Title, Picture: p.Thumbnail}
-				}
-			}
-			if page.NextCursor == nil || *page.NextCursor == "" {
-				return out, nil
-			}
-			cursor = *page.NextCursor
-		}
-		if !stale {
-			break
+	q := url.Values{}
+	if family != "" {
+		q.Set("family", family)
+	}
+	pkgs, err := listAll[Package](ctx, c, "/packages", q)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]ReleasedPackage{}
+	for _, p := range pkgs {
+		f := GameFamily(p.Family)
+		if (family == "" || f == family) && p.LatestReleaseID != nil && *p.LatestReleaseID != "" {
+			out[p.PackageID] = ReleasedPackage{Family: f, BaseGame: p.BaseGame, Title: p.Title, Picture: p.Thumbnail}
 		}
 	}
-	return nil, fmt.Errorf("catalog kept changing while listing packages; try again")
+	return out, nil
 }
 
 func (c *Client) Package(ctx context.Context, id string) (*Package, error) {

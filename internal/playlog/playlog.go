@@ -81,9 +81,6 @@ func (l *Log) save(ps []Play) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(l.dir, 0o755); err != nil {
-		return err
-	}
 	if err := fsutil.WriteFileAtomic(l.file(), b, 0o644); err != nil {
 		return err
 	}

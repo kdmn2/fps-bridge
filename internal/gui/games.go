@@ -440,19 +440,10 @@ func (u *ui) gameDirRows(g string) []setRow {
 			u.noMusic, u.setStatus = false, "The next sync asks again."
 		}))
 	}
-	add := func() {
-		if err := u.c.AddGamePort(g, gs.addPath.Text()); err != nil {
-			u.setStatus = "Could not add: " + err.Error()
-		} else {
-			u.setStatus = "Added."
-			gs.addPath.SetText("")
-		}
-	}
+	add := func() { u.addGamePort(g) }
 	return append(rows,
 		u.rowButton("b:scan:"+g, "Search this device again", func() {
-			added, err := u.c.ScanGamePorts(g)
-			u.setStatus = scanStatus(title, added, err)
-			u.play = u.c.PlayItems()
+			u.scanGamePorts(g)
 			gs.baseDirs = u.c.GameBaseDirs(g)
 		}),
 		u.rowPath("Add a port by its path", "/home/deck/Apps/…", &gs.addPath, askProgram("Add a port for "+title, add)),

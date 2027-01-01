@@ -85,9 +85,6 @@ func (r *record) save(dir string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
 	return fsutil.WriteFileAtomic(recordFile(dir), b, 0o644)
 }
 

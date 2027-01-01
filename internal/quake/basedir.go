@@ -10,28 +10,10 @@ import (
 	"fps-bridge/internal/fsutil"
 )
 
-// findCI returns the entry of dir whose name matches name ignoring case, or "". Original Steam
-// and CD installs use names such as Id1/PAK0.PAK.
-func findCI(dir, name string) string {
-	if p := filepath.Join(dir, name); fsutil.Exists(p) {
-		return p
-	}
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return ""
-	}
-	for _, e := range ents {
-		if strings.EqualFold(e.Name(), name) {
-			return filepath.Join(dir, e.Name())
-		}
-	}
-	return ""
-}
-
 // IsBaseDir reports whether dir holds the game: its base folder with the identifying file.
 func (s *Spec) IsBaseDir(dir string) bool {
-	b := findCI(dir, s.BaseFolder)
-	return b != "" && isDir(b) && findCI(b, s.IdentFile) != ""
+	b := fsutil.FindFold(dir, s.BaseFolder)
+	return b != "" && isDir(b) && fsutil.FindFold(b, s.IdentFile) != ""
 }
 
 // baseDirCandidates are the folders an install is usually in: below home, in Steam libraries
@@ -121,7 +103,7 @@ func (x *BaseGames) index() {
 		if !e.IsDir() && e.Type()&os.ModeSymlink == 0 {
 			continue
 		}
-		pak := findCI(filepath.Join(x.BaseDir, e.Name()), x.ident)
+		pak := fsutil.FindFold(filepath.Join(x.BaseDir, e.Name()), x.ident)
 		if pak == "" {
 			continue
 		}
@@ -180,8 +162,8 @@ func (x *BaseGames) FindIn(id, title, folder, ident string, trusted []string) (B
 		}
 		return BaseGame{}, x.mismatch(name, folder, ident)
 	}
-	dir := findCI(x.BaseDir, folder)
-	if dir == "" || findCI(dir, ident) == "" {
+	dir := fsutil.FindFold(x.BaseDir, folder)
+	if dir == "" || fsutil.FindFold(dir, ident) == "" {
 		return BaseGame{}, fmt.Errorf("needs %s, but %s has no %s", name, filepath.Join(x.BaseDir, folder), ident)
 	}
 	return BaseGame{ID: id, Folder: filepath.Base(dir)}, nil
@@ -190,8 +172,8 @@ func (x *BaseGames) FindIn(id, title, folder, ident string, trusted []string) (B
 // mismatch explains why no trusted hash matched: the usual folder holds another version of the
 // identifying file (its hash, ready to add on the server), or the game is not there at all.
 func (x *BaseGames) mismatch(name, folder, ident string) error {
-	if dir := findCI(x.BaseDir, folder); dir != "" {
-		if p := findCI(dir, ident); p != "" {
+	if dir := fsutil.FindFold(x.BaseDir, folder); dir != "" {
+		if p := fsutil.FindFold(dir, ident); p != "" {
 			for sum, f := range x.bySum {
 				if f == filepath.Base(dir) {
 					return &WrongVersion{Name: name, Path: p, Sum: sum}

@@ -1,9 +1,7 @@
 package ctl
 
 import (
-	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -147,52 +145,6 @@ func buildNames(m BuildMod) []string {
 		names = append(names, filepath.Base(m.Groups[n-1]))
 	}
 	return names
-}
-
-// ScanBuildPorts looks for Build ports on this device, like ScanGamePorts.
-func (c *Controller) ScanBuildPorts() ([]string, error) {
-	home := fsutil.Home()
-	found := quake.BuildPorts.ScanPorts(home, filepath.SplitList(os.Getenv("PATH")), quake.FlatpakRoots(home))
-	cfg := c.Config()
-	var kept []quake.Port
-	for _, p := range cfg.For(config.GameBuild).Ports {
-		if p.Problem() == "" && (p.Flatpak == "" || containsFlatpak(found, p.Flatpak)) {
-			kept = append(kept, p)
-		}
-	}
-	var added []string
-	for _, f := range found {
-		dup := false
-		for _, k := range kept {
-			dup = dup || (f.Flatpak != "" && f.Flatpak == k.Flatpak) || (f.Path != "" && f.Path == k.Path)
-		}
-		if !dup {
-			kept = append(kept, f)
-			added = append(added, f.Label())
-		}
-	}
-	return added, c.Update(func(n *config.Config) { n.Settings(config.GameBuild).Ports = kept })
-}
-
-// AddBuildPort adds a Build port program by path.
-func (c *Controller) AddBuildPort(path string) error {
-	path = strings.TrimSpace(path)
-	if strings.HasPrefix(path, "~/") {
-		path = filepath.Join(fsutil.Home(), path[2:])
-	}
-	p := quake.BuildPorts.PortFromPath(path)
-	if prob := p.Problem(); prob != "" {
-		return errors.New(prob)
-	}
-	return c.Update(func(n *config.Config) {
-		gs := n.Settings(config.GameBuild)
-		for _, k := range gs.Ports {
-			if k.Path == p.Path {
-				return
-			}
-		}
-		gs.Ports = append(gs.Ports, p)
-	})
 }
 
 // BuildDataDirs lists, per Build base game, the folders holding its data on this device.

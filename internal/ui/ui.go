@@ -298,12 +298,9 @@ func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
 	}
 	var added []string
 	var err error
-	switch in.Game {
-	case config.GameDoom:
+	if in.Game == config.GameDoom {
 		added, err = s.Ctl.ScanPorts()
-	case config.GameBuild:
-		added, err = s.Ctl.ScanBuildPorts()
-	default:
+	} else {
 		added, err = s.Ctl.ScanGamePorts(in.Game)
 	}
 	if err != nil {

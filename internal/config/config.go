@@ -95,6 +95,9 @@ const (
 // AllGames lists the games in display order.
 var AllGames = []string{GameDoom, GameQuake, GameQuake2, GameHalfLife, GameBuild}
 
+// GameDirGames are the ones whose mods are unpacked into a folder beside the game's own.
+var GameDirGames = []string{GameQuake, GameQuake2, GameHalfLife}
+
 // GameTitle is a game's display name.
 func GameTitle(g string) string {
 	switch g {
@@ -382,12 +385,9 @@ func (c *Config) ApplyDefaults() {
 	}
 	c.Game = ParseGame(c.Game)
 	c.moveVkQuake2()
-	for _, g := range []string{GameQuake, GameQuake2, GameHalfLife} {
+	for _, g := range GameDirGames {
 		gs := c.For(g)
-		bd := strings.TrimSpace(gs.BaseDir)
-		if bd == "~" || strings.HasPrefix(bd, "~/") {
-			bd = filepath.Join(home, strings.TrimPrefix(bd, "~"))
-		}
+		bd := fsutil.Expand(strings.TrimSpace(gs.BaseDir))
 		if bd == "" {
 			if found := quake.SpecFor(g).FindBaseDirs(home); len(found) > 0 {
 				bd = found[0]
@@ -407,9 +407,7 @@ func (c Config) SaveDir(pkg, port string) string {
 	if t == "" {
 		t = filepath.Join(c.LibraryDir, "saves")
 	}
-	if t == "~" || strings.HasPrefix(t, "~/") {
-		t = filepath.Join(fsutil.Home(), strings.TrimPrefix(t, "~"))
-	}
+	t = fsutil.Expand(t)
 	if !strings.Contains(t, "<package>") && !strings.Contains(t, "<port>") {
 		t = filepath.Join(t, "<package>", "<port>")
 	}

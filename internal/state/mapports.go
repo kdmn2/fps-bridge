@@ -71,9 +71,6 @@ func (s *State) changeMapPorts(fn func(map[string]MapPort)) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
 	if err := fsutil.WriteFileAtomic(mapPortsFile(dir), data, 0o644); err != nil {
 		return err
 	}

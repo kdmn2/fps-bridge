@@ -74,6 +74,17 @@ func (m DoomMod) missing() error {
 
 func isZDoom(p *config.Port) bool { return strings.EqualFold(p.Family, "ZDoom") }
 
+// cannotPlay says why a port does not play the maps of a game, "" when it does.
+func cannotPlay(p *config.Port, game runner.IWADGame) string {
+	switch {
+	case p == nil:
+		return "not set up"
+	case !game.Plays(p.Name, p.Family) && game.OwnGame():
+		return "does not play " + game.Title
+	}
+	return ""
+}
+
 // doomPort is the port a package starts with: the one asked for, else the one settled for it
 // (settledPort), else the default one. That one makes way for a port that plays the map's
 // game, and for one of ZDoom's family when the map needs it. note says what the player may want to
@@ -88,8 +99,7 @@ func doomPort(cfg config.Config, st *state.State, m DoomMod, portID string) (p *
 			v, err = cfg.PortByID(config.GameDoom, portID)
 		}
 	} else if v, asked, note = settledPort(cfg, st, config.GameDoom, m.PackageID, m.Port, func(v *quake.Port) bool {
-		p := cfg.DoomPort(*v)
-		return p != nil && (game.Plays(p.Name, p.Family) || !game.OwnGame())
+		return cannotPlay(cfg.DoomPort(*v), game) == ""
 	}); v == nil {
 		named = false
 		v, err = cfg.PortByID(config.GameDoom, "")

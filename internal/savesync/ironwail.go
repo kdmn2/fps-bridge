@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"fps-bridge/internal/config"
@@ -22,18 +21,12 @@ import (
 func MoveIronwailSaves(cfg *config.Config, st *state.State, home string, logf func(string, ...any)) {
 	var port *quake.Port
 	others := false
-	consider := func(p *quake.Port) {
-		switch {
-		case p == nil || p.Problem() != "":
-		case !p.IsIronwail():
+	for _, p := range usablePorts(cfg, config.GameQuake) {
+		if !p.IsIronwail() {
 			others = true
-		case port == nil:
-			port = p
+		} else if port == nil {
+			port = &p
 		}
-	}
-	consider(cfg.QuakePort())
-	for i := range cfg.Quake.Ports {
-		consider(&cfg.Quake.Ports[i])
 	}
 	if port == nil {
 		return
@@ -56,18 +49,11 @@ func MoveIronwailSaves(cfg *config.Config, st *state.State, home string, logf fu
 			logf("%s: %d save(s) put where this Ironwail looks for them (%s)", scopeTitle(st, scope), n, to)
 		}
 	}
-	var ids []string
-	for id, p := range st.Quake {
-		if p.GameOf() == config.GameQuake && p.AddonOf == "" && p.BaseDir != "" && p.Gamedir != "" {
-			ids = append(ids, id)
-		}
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
+	for _, id := range modIDs(st, config.GameQuake) {
 		p := st.Quake[id]
 		move("package/"+id, filepath.Join(p.BaseDir, p.Gamedir), p.Gamedir)
 	}
-	if base := expand(cfg.For(config.GameQuake).BaseDir); base != "" {
+	if base := fsutil.Expand(cfg.For(config.GameQuake).BaseDir); base != "" {
 		for _, folder := range quake.SpecFor(config.GameQuake).Reserved() {
 			move("engine/"+config.GameQuake+"-"+strings.ToLower(folder), filepath.Join(base, folder), folder)
 		}

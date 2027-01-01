@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strings"
 
-	"fps-bridge/internal/fetch"
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/quake"
 	"fps-bridge/internal/quakeinstall"
@@ -74,16 +73,11 @@ func findAddon(ctx context.Context, d Deps, pl *quakePlan) *addonPlan {
 	seen := map[string]bool{}
 	for _, i := range own {
 		e := m.LoadOrder[i]
-		dir := filepath.Join(d.Cfg.LibraryDir, "releases", fsutil.SafeName(e.ReleaseID))
-		p, err := fetch.Ensure(ctx, d.Client, fetch.File{FileID: e.FileID, Name: e.Name, Size: e.Size, Sha256: e.Sha256}, dir, nil) // before the sync's total is known: not counted
+		p, dir, err := fetchEntry(ctx, d, e, nil) // before the sync's total is known: not counted
 		if err != nil {
 			return nil // the usual install reports it
 		}
-		root := ""
-		if e.ArchiveRoot != nil {
-			root = *e.ArchiveRoot
-		}
-		a.srcs = append(a.srcs, quakeinstall.Source{Zip: p, Name: e.Name, Root: root, InstallDir: e.InstallDir})
+		a.srcs = append(a.srcs, sourceOf(e, p))
 		if !seen[dir] {
 			seen[dir] = true
 			a.dirs = append(a.dirs, dir)

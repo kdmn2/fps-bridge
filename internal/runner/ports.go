@@ -52,7 +52,8 @@ var knownPorts = []knownPort{
 // "uzdoom.ini" or "gzdoom.pk3".
 var programExt = map[string]bool{"": true, ".appimage": true, ".x86_64": true, ".bin": true, ".sh": true}
 
-func programExtOK(path string) bool {
+// ProgramExtOK reports whether a file can be a program by its ending.
+func ProgramExtOK(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
 	if programExt[ext] {
 		return true
@@ -69,31 +70,44 @@ var homeRoots = []string{fsutil.PortsFolder, "Apps", "Applications", "Games", "D
 
 const maxDepth = 3
 
+// WalkPrograms calls fn for every file where a source port may be: in the usual folders below home,
+// then in the PATH directories.
+func WalkPrograms(home string, pathDirs []string, fn func(path string)) {
+	for _, r := range homeRoots {
+		fsutil.Walk(filepath.Join(home, r), maxDepth, fn)
+	}
+	for _, d := range pathDirs {
+		if d != "" {
+			fsutil.Walk(d, 1, fn)
+		}
+	}
+}
+
+// known is the port that a lower-cased program name is, nil for none.
+func known(name string) *knownPort {
+	for i := range knownPorts {
+		if knownPorts[i].File.MatchString(name) {
+			return &knownPorts[i]
+		}
+	}
+	return nil
+}
+
 // ScanPorts looks for known source port executables below home and in the PATH directories.
 // For each port the first match wins; home locations are tried before PATH.
 func ScanPorts(home string, pathDirs []string) []FoundPort {
 	found := map[string]FoundPort{}
 	consider := func(path string) {
-		base := strings.ToLower(filepath.Base(path))
-		for _, kp := range knownPorts {
-			if _, dup := found[kp.Name]; dup || !kp.File.MatchString(base) {
-				continue
-			}
-			if !programExtOK(path) || ProgramProblem(path) != "" {
-				continue
-			}
-			dir := filepath.Join(home, kp.Dir)
-			found[kp.Name] = FoundPort{Name: kp.Name, Family: kp.Family, Path: path, ConfigDir: dir}
+		kp := known(strings.ToLower(filepath.Base(path)))
+		if kp == nil {
+			return
 		}
-	}
-	for _, r := range homeRoots {
-		fsutil.Walk(filepath.Join(home, r), maxDepth, consider)
-	}
-	for _, d := range pathDirs {
-		if d != "" {
-			fsutil.Walk(d, 1, consider)
+		if _, dup := found[kp.Name]; dup || !ProgramExtOK(path) || ProgramProblem(path) != "" {
+			return
 		}
+		found[kp.Name] = FoundPort{Name: kp.Name, Family: kp.Family, Path: path, ConfigDir: filepath.Join(home, kp.Dir)}
 	}
+	WalkPrograms(home, pathDirs, consider)
 	out := make([]FoundPort, 0, len(found))
 	for _, f := range found {
 		out = append(out, f)
@@ -141,12 +155,15 @@ func KnownNames() []string {
 
 // KnownPort is the Doom port that a program called name is; ok is false for none.
 func KnownPort(home, name string) (p FoundPort, ok bool) {
-	for _, kp := range knownPorts {
-		if kp.File.MatchString(strings.ToLower(name)) {
-			return FoundPort{Name: kp.Name, Family: kp.Family, ConfigDir: filepath.Join(home, kp.Dir)}, true
-		}
+	if kp := known(strings.ToLower(name)); kp != nil {
+		return FoundPort{Name: kp.Name, Family: kp.Family, ConfigDir: filepath.Join(home, kp.Dir)}, true
 	}
 	return FoundPort{}, false
+}
+
+// stem is a program's lower-cased name without its ending.
+func stem(name string) string {
+	return strings.ToLower(strings.TrimSuffix(filepath.Base(name), filepath.Ext(name)))
 }
 
 // Families are the kinds of ports, which decide the command-line flags used.
@@ -154,22 +171,16 @@ var Families = []string{"ZDoom", "PrBoom", "MBF", "ChocolateDoom", "EDGE", "KEX"
 
 // GuessFamily returns the family of a known port from its program or display name, or "".
 func GuessFamily(name string) string {
-	base := strings.ToLower(strings.TrimSuffix(filepath.Base(name), filepath.Ext(name)))
-	for _, kp := range knownPorts {
-		if kp.File.MatchString(base) {
-			return kp.Family
-		}
+	if kp := known(stem(name)); kp != nil {
+		return kp.Family
 	}
 	return ""
 }
 
 // ConfigDirFor returns where a known port keeps its config below home, or "".
 func ConfigDirFor(home, name string) string {
-	base := strings.ToLower(strings.TrimSuffix(filepath.Base(name), filepath.Ext(name)))
-	for _, kp := range knownPorts {
-		if kp.File.MatchString(base) {
-			return filepath.Join(home, kp.Dir)
-		}
+	if kp := known(stem(name)); kp != nil {
+		return filepath.Join(home, kp.Dir)
 	}
 	return ""
 }

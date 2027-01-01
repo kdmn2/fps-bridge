@@ -366,14 +366,21 @@ func selectedPackages(ctx context.Context, d Deps, game string, selected []strin
 	return pkgIDs, nil
 }
 
+// fetchEntry puts a file of a load order into its release's folder in the library, unless it is
+// there, and returns both.
+func fetchEntry(ctx context.Context, d Deps, e bmm.LoadEntry, progress func(int64)) (file, dir string, err error) {
+	dir = filepath.Join(d.Cfg.LibraryDir, "releases", fsutil.SafeName(e.ReleaseID))
+	file, err = fetch.Ensure(ctx, d.Client, fetch.File{FileID: e.FileID, Name: e.Name, Size: e.Size, Sha256: e.Sha256}, dir, progress)
+	return file, dir, err
+}
+
 func install(ctx context.Context, d Deps, iwads *iwadIndex, pl *plan) (state.Package, error) {
 	m := pl.manifest
 	var paths []string
 	dirs := map[string]bool{}
 	var dirList []string
 	for _, e := range m.LoadOrder {
-		dir := filepath.Join(d.Cfg.LibraryDir, "releases", fsutil.SafeName(e.ReleaseID))
-		p, err := fetch.Ensure(ctx, d.Client, fetch.File{FileID: e.FileID, Name: e.Name, Size: e.Size, Sha256: e.Sha256}, dir, d.Progress)
+		p, dir, err := fetchEntry(ctx, d, e, d.Progress)
 		if err != nil {
 			return state.Package{}, err
 		}

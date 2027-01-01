@@ -35,13 +35,11 @@ var Specs = map[string]*Spec{"quake": &Quake1, "quake2": &Quake2, "halflife": &H
 // PortName is the name of the known port with a port key (its name in lower-case letters, digits
 // and hyphens), the key itself for one this bridge does not know.
 func PortName(family, key string) string {
-	ports := BuildPorts.ports
-	if s := SpecFor(family); s != nil {
-		ports = s.ports
-	}
-	for _, p := range ports {
-		if portKey(p.Name) == key {
-			return p.Name
+	if s := PortSpec(family); s != nil {
+		for _, p := range s.ports {
+			if portKey(p.Name) == key {
+				return p.Name
+			}
 		}
 	}
 	return key
@@ -64,6 +62,15 @@ func portKey(name string) string {
 
 // SpecFor returns the spec of a gamedir family, or nil.
 func SpecFor(family string) *Spec { return Specs[strings.ToLower(family)] }
+
+// PortSpec returns the spec that knows a family's ports: a gamedir game's own or BuildPorts. Nil
+// for Doom, whose ports are package runner's.
+func PortSpec(family string) *Spec {
+	if strings.EqualFold(family, BuildPorts.ID) {
+		return &BuildPorts
+	}
+	return SpecFor(family)
+}
 
 // Quake1 is Quake (id1, mission packs hipnotic and rogue).
 var Quake1 = Spec{

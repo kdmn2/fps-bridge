@@ -67,7 +67,7 @@ func (c *Controller) UpdatePictures(ctx context.Context, lib []LibraryCollection
 				}
 				continue
 			}
-			if os.MkdirAll(picturesDir(), 0o755) == nil && fsutil.WriteFileAtomic(f, b, 0o644) == nil {
+			if fsutil.WriteFileAtomic(f, b, 0o644) == nil {
 				changed = true
 			}
 		}

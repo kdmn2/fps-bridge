@@ -66,10 +66,6 @@ func addMusic(ctx context.Context, d Deps, root string, g bmm.BaseGame, lower bo
 
 const stagePrefix = ".fps-bridge-unpack-"
 
-func globEscape(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(s)
-}
-
 var audioFile = map[string]bool{".ogg": true, ".mp3": true, ".flac": true, ".opus": true, ".wav": true}
 
 // hasMusic reports whether the game's music folder holds a sound file.
@@ -106,7 +102,7 @@ func unpackBase(ctx context.Context, d Deps, root string, g bmm.BaseGame, a bmm.
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return 0, err
 	}
-	if old, _ := filepath.Glob(filepath.Join(globEscape(root), stagePrefix+"*")); len(old) > 0 {
+	if old, _ := filepath.Glob(filepath.Join(fsutil.GlobEscape(root), stagePrefix+"*")); len(old) > 0 {
 		for _, o := range old { // of a bridge that was killed while unpacking
 			os.RemoveAll(o)
 		}
