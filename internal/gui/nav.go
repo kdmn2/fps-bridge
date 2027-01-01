@@ -58,7 +58,8 @@ type navZone struct {
 	rowOf []int // item -> list row, when a list has rows without controls (nil: the same)
 }
 
-// navLinks names the zone a direction leads to from a zone's edge (0: the next zone in order).
+// navLinks names the zone a direction leads to from a zone's edge (0: the next zone in order; the
+// zone itself: up and down end there).
 type navLinks struct{ up, down, left, right int }
 
 type navState struct {
@@ -234,6 +235,8 @@ func (u *ui) move(gtx layout.Context, a action) {
 	case actUp:
 		if i > 0 && !row && n.zones[z].cols < 2 {
 			u.focusAt(gtx, z, i-1)
+		} else if l.up == z {
+			return
 		} else if l.up != 0 && u.zoneKnown(l.up) {
 			u.focusAt(gtx, l.up, u.enterUp(l.up))
 		} else if zi > 0 {
@@ -243,6 +246,8 @@ func (u *ui) move(gtx layout.Context, a action) {
 	case actDown:
 		if i < u.zoneCount(z)-1 && !row && n.zones[z].cols < 2 {
 			u.focusAt(gtx, z, i+1)
+		} else if l.down == z {
+			return
 		} else if l.down != 0 && u.zoneKnown(l.down) {
 			u.focusAt(gtx, l.down, u.firstShown(l.down))
 		} else if zi < len(zones)-1 {
@@ -520,6 +525,10 @@ func (u *ui) actions(gtx layout.Context) {
 }
 
 func (u *ui) act(gtx layout.Context, a action) {
+	if u.browsing != nil {
+		u.browseAct(gtx, a)
+		return
+	}
 	top := -1 // which of the sections along the top is shown
 	for i, s := range topSections {
 		if s.screen == u.screen {

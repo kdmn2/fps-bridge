@@ -408,7 +408,7 @@ func (u *ui) gameDirRows(g string) []setRow {
 	if len(gs.baseDirs) == 0 && !typed {
 		rows = append(rows, u.rowLabel("None found in Steam (also on the SD card), GOG, Heroic or the ports' folders.", orange, 15))
 	}
-	rows = append(rows, u.rowEditor("Another folder", "", &gs.baseDir), u.rowHead("Port that starts "+title+" maps"))
+	rows = append(rows, u.rowPath("Another folder", "", &gs.baseDir, u.askGameDir(g, title, folder)), u.rowHead("Port that starts "+title+" maps"))
 	auto := "The first of the list that works"
 	if p := cfg.GamePort(g); p != nil && gs.port == "" {
 		auto = "Now " + p.Label()
@@ -439,6 +439,14 @@ func (u *ui) gameDirRows(g string) []setRow {
 			u.noMusic, u.setStatus = false, "The next sync asks again."
 		}))
 	}
+	add := func() {
+		if err := u.c.AddGamePort(g, gs.addPath.Text()); err != nil {
+			u.setStatus = "Could not add: " + err.Error()
+		} else {
+			u.setStatus = "Added."
+			gs.addPath.SetText("")
+		}
+	}
 	return append(rows,
 		u.rowButton("b:scan:"+g, "Search this device again", func() {
 			added, err := u.c.ScanGamePorts(g)
@@ -446,15 +454,8 @@ func (u *ui) gameDirRows(g string) []setRow {
 			u.play = u.c.PlayItems()
 			gs.baseDirs = u.c.GameBaseDirs(g)
 		}),
-		u.rowEditor("Add a port by its path", "/home/deck/Apps/…", &gs.addPath),
-		u.rowButton("b:add:"+g, "Add program", func() {
-			if err := u.c.AddGamePort(g, gs.addPath.Text()); err != nil {
-				u.setStatus = "Could not add: " + err.Error()
-			} else {
-				u.setStatus = "Added."
-				gs.addPath.SetText("")
-			}
-		}))
+		u.rowPath("Add a port by its path", "/home/deck/Apps/…", &gs.addPath, askProgram("Add a port for "+title, add)),
+		u.rowButton("b:add:"+g, "Add program", add))
 }
 
 // isBaseDir remembers what is in the folders shown, which are looked at in every frame.

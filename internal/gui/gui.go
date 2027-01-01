@@ -92,6 +92,7 @@ type ui struct {
 	madeList  widget.List
 	dropAsked bool
 	edits     int             // changes stored
+	browsing  *browser        // choosing a folder or a file, over everything else
 	gyroHere  bool            // this device can lend its gyro to a port
 	baseSeen  map[string]bool // folders that hold their game
 
@@ -627,8 +628,10 @@ func (u *ui) draw(gtx layout.Context, size image.Point, pxPerDp float32) {
 	u.nav.beginFrame()
 	u.handle(gtx)
 	before := u.glance()
-	switch u.screen {
-	case screenPlay, screenGet, screenGames, screenServer:
+	switch {
+	case u.browsing != nil:
+		u.browseView(gtx)
+	case u.screen <= screenServer:
 		u.shell(gtx)
 	default:
 		sub := map[screen]layout.Widget{screenPorts: u.portsView, screenLaunch: u.launchView, screenCrash: u.crashView}[u.screen]
@@ -723,7 +726,7 @@ func (u *ui) handle(gtx layout.Context) {
 
 // glance is what a press handled while the window is drawn can change elsewhere in it.
 func (u *ui) glance() string {
-	return fmt.Sprint(u.screen, u.filter, u.section, u.portLabel, u.tab, u.binding != nil, u.changed != nil, u.edits, u.dropAsked, u.setStatus, u.msg, u.notice, len(u.getting))
+	return fmt.Sprint(u.screen, u.filter, u.section, u.portLabel, u.tab, u.binding != nil, u.changed != nil, u.edits, u.dropAsked, u.setStatus, u.msg, u.notice, len(u.getting), u.browsing != nil)
 }
 
 // button is a button that the controller reaches in layout order (screens without zones).
@@ -821,17 +824,32 @@ func (u *ui) logView(gtx layout.Context, job ctl.Job) layout.Dimensions {
 
 func (u *ui) editorRow(gtx layout.Context, label, hint string, ed *widget.Editor) layout.Dimensions {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(u.label(label, muted, 14)),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			e := material.Editor(u.th, ed, hint)
-			e.HintColor = color.NRGBA{R: muted.R, G: muted.G, B: muted.B, A: 0x90} // a hint must not look like a value
-			e.TextSize = unit.Sp(18 * u.scale)
-			return layout.Inset{Top: u.dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return widget.Border{Color: muted, Width: unit.Dp(1), CornerRadius: u.dp(6)}.Layout(gtx,
-					func(gtx layout.Context) layout.Dimensions {
-						return layout.UniformInset(u.dp(10)).Layout(gtx, e.Layout)
-					})
+		layout.Rigid(u.label(label, muted, 14)), u.gapY(4),
+		layout.Rigid(u.editorBox(hint, ed)),
+	)
+}
+
+func (u *ui) editorBox(hint string, ed *widget.Editor) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		e := material.Editor(u.th, ed, hint)
+		e.HintColor = color.NRGBA{R: muted.R, G: muted.G, B: muted.B, A: 0x90} // a hint must not look like a value
+		e.TextSize = unit.Sp(18 * u.scale)
+		return widget.Border{Color: muted, Width: unit.Dp(1), CornerRadius: u.dp(6)}.Layout(gtx,
+			func(gtx layout.Context) layout.Dimensions {
+				return layout.UniformInset(u.dp(10)).Layout(gtx, e.Layout)
 			})
+	}
+}
+
+// pathRow is editorRow for a folder or a file, with the "…" button that opens the browser. in lays
+// out the field and the button as controls of their zone.
+func (u *ui) pathRow(gtx layout.Context, label, hint string, ed *widget.Editor, in func(part int, w layout.Widget) layout.Widget, b *widget.Clickable) layout.Dimensions {
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(u.label(label, muted, 14)), u.gapY(4),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, in(0, u.editorBox(hint, ed))), u.gapX(8),
+				layout.Rigid(in(1, func(gtx layout.Context) layout.Dimensions { return u.tapButton(gtx, b, "…", btnQuiet, 44, true) })))
 		}),
 	)
 }

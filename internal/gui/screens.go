@@ -260,6 +260,25 @@ func (u *ui) editor(label, hint string, e *widget.Editor) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions { return u.editorRow(gtx, label, hint, e) }
 }
 
+// pathEditor is editor for a folder or a file, with the button that opens the browser.
+func (u *ui) pathEditor(label, hint string, e *widget.Editor, ask pathAsk) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		b := u.clk(fmt.Sprintf("browse:%p", e))
+		for b.Clicked(gtx) {
+			u.browse(e, ask)
+		}
+		return u.pathRow(gtx, label, hint, e, func(part int, w layout.Widget) layout.Widget {
+			if part == 0 {
+				return w
+			}
+			return func(gtx layout.Context) layout.Dimensions {
+				u.nav.auto++
+				return u.focusable(gtx, autoZone+u.nav.auto, 0, b, nil, w)
+			}
+		}, b)
+	}
+}
+
 func (u *ui) stack(children ...layout.Widget) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		fc := make([]layout.FlexChild, 0, 2*len(children))
@@ -313,7 +332,7 @@ func (u *ui) portsView(gtx layout.Context) layout.Dimensions {
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.button(gtx, &r.rmBtn, "Remove", false, true) }),
 			)
 		}
-		parts := []layout.Widget{head, u.editor("Program", "", &r.path)}
+		parts := []layout.Widget{head, u.pathEditor("Program", "", &r.path, askProgram("Program of "+r.port.Name, nil))}
 		if r.problem != "" {
 			parts = append(parts, u.label("Not usable now: "+r.problem, red, 13))
 		}
@@ -331,7 +350,7 @@ func (u *ui) portsView(gtx layout.Context) layout.Dimensions {
 		func(gtx layout.Context) layout.Dimensions {
 			return u.button(gtx, &u.scanBtn, "Scan this device", false, true)
 		},
-		u.editor("Add a program by path", "/home/deck/Apps/uzdoom/uzdoom", &u.addPath),
+		u.pathEditor("Add a program by path", "/home/deck/Apps/uzdoom/uzdoom", &u.addPath, askProgram("Add a source port", func() { u.addBtn.Click() })),
 		func(gtx layout.Context) layout.Dimensions {
 			return u.button(gtx, &u.addBtn, "Add program", false, true)
 		},

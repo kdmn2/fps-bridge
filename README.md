@@ -76,7 +76,7 @@ server**. A row of chips filters Play and Get maps to one game; the window wears
 
 **Source ports** lists the games; the open one shows its page and, below its name, its ports. A game's page
 shows or hides the game (hidden games are left out of the library and of syncs), its game folder (found
-folders are offered, and one without the game in it says so; type one to override) and which port starts its maps.
+folders are offered, and one without the game in it says so; choose another with **…** or type it) and which port starts its maps.
 Build has a data folder per base game instead and lists each game's port order. Doom keeps its couch-doom
 launcher settings there. Everything saves as it is changed; a text when its field is left.
 
@@ -96,6 +96,10 @@ ignored) or the keyboard:
 | Start | | source ports |
 
 Text fields take the Steam keyboard (Steam + X in Game Mode).
+
+**…** beside a folder or a program opens the device's folders in the window (Game Mode has no file dialog): places
+at the left (home, Steam's games, SD cards and other drives), folders at the right, and a line saying whether the
+open folder holds the game. A opens, Y goes up, X uses the folder, B cancels. A chosen port program is added at once.
 
 ## Headless commands per game
 

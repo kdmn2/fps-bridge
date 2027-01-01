@@ -158,6 +158,24 @@ func (u *ui) rowEditor(label, hint string, ed *widget.Editor) setRow {
 	}}
 }
 
+// rowPath is a field for a folder or a file, which can be looked for instead of typed.
+func (u *ui) rowPath(label, hint string, ed *widget.Editor, ask pathAsk) setRow {
+	return setRow{focus: true, pair: true, w: func(gtx layout.Context, item int) layout.Dimensions {
+		b := u.clk(fmt.Sprintf("browse:%p", ed))
+		for b.Clicked(gtx) {
+			u.browse(ed, ask)
+		}
+		return u.pathRow(gtx, label, hint, ed, func(part int, w layout.Widget) layout.Widget {
+			return func(gtx layout.Context) layout.Dimensions {
+				if part == 0 {
+					return u.focusable(gtx, zBody, item, nil, ed, w)
+				}
+				return u.focusable(gtx, zBody, item+1, b, nil, w)
+			}
+		}, b)
+	}}
+}
+
 func (u *ui) rowButton(key, text string, onClick func()) setRow {
 	return setRow{focus: true, w: func(gtx layout.Context, item int) layout.Dimensions {
 		b := u.clk(key)
@@ -196,7 +214,7 @@ func (u *ui) doomRows() []setRow {
 	fl := func(i int) string { return u.fields[i].label }
 	cfg := u.c.Config()
 	rows := []setRow{u.gameHead(g), u.rowHead("Game folder"),
-		u.rowEditor(fl(7), u.fields[7].hint, f(7)),
+		u.rowPath(fl(7), u.fields[7].hint, f(7), askIWADs("IWAD folder")),
 		u.rowEditor(fl(2), u.fields[2].hint, f(2)),
 		u.rowHead("Port that starts Doom maps"),
 		u.rowLabel("A map can ask for another one on the server's page. Maps that need ZDoom's features start with UZDoom or its kind.", muted, 15)}
@@ -229,14 +247,14 @@ func (u *ui) doomRows() []setRow {
 		u.rowButton("b:ports", "More about the ports: add one by its path, launch options…", func() { u.portsNav.Click() }),
 		u.rowButton("b:launchset", "Launch settings for every port…", func() { u.launchNav.Click() }),
 		u.rowHead("Saved games"),
-		u.rowEditor(fl(8), u.fields[8].hint, f(8)),
+		u.rowPath(fl(8), u.fields[8].hint, f(8), pathAsk{title: "Saves folder"}),
 		u.rowToggle("t:sep", &u.sepSaves.Value, "Keep each map's saved games in its own folder", ""),
 		u.rowHead("couch-doom, if you use it as well"),
-		u.rowEditor(fl(5), "", f(5)),
-		u.rowEditor(fl(6), "", f(6)),
+		u.rowPath(fl(5), "", f(5), pathAsk{title: "couch-doom state folder"}),
+		u.rowPath(fl(6), "", f(6), askProgram("couch-doom program", nil)),
 		u.rowButton("b:launch", "Create couch-doom launcher entries now", u.updateLauncherEntries),
 		u.rowLabel("One-time import from DoomRunnerPlus:", muted, 14),
-		u.rowEditor(fl(4), "", f(4)),
+		u.rowPath(fl(4), "", f(4), pathAsk{title: "DoomRunnerPlus options.json", files: endsIn(".json")}),
 		u.rowButton("b:import", "Import ports, IWAD folder and presets", func() { u.importBtn.Click() }),
 	)
 }
@@ -246,14 +264,14 @@ func (u *ui) buildRows() []setRow {
 	gs := u.gameSet(g)
 	cfg := u.c.Config()
 	rows := []setRow{u.gameHead(g),
-		u.rowLabel("Game data (never downloaded). Found in Steam (also on the SD card), GOG and Heroic folders; type a folder to override.", muted, 14)}
+		u.rowLabel("Game data (never downloaded). Found in Steam (also on the SD card), GOG and Heroic folders; choose another with … or type it.", muted, 14)}
 	for _, bg := range build.Games {
 		bg := bg
 		state := "not found: " + bg.File
 		if d := gs.found[bg.Slug]; len(d) > 0 {
 			state = "found: " + d[0]
 		}
-		rows = append(rows, u.rowEditor(bg.Title+" · "+state, "folder holding "+bg.File, gs.data[bg.Slug]))
+		rows = append(rows, u.rowPath(bg.Title+" · "+state, "folder holding "+bg.File, gs.data[bg.Slug], askBuildDir(bg, gs.found[bg.Slug])))
 	}
 	rows = append(rows, u.rowLabel("Ports, in order of preference per game (the first one installed is used):", muted, 14))
 	for _, bg := range build.Games {
@@ -268,20 +286,21 @@ func (u *ui) buildRows() []setRow {
 		rows = append(rows, u.rowChoice("p:build:"+label, gs.port == label, "Prefer "+label, sub+" (for the games it runs)", func() { gs.port = label }))
 	}
 	rows = append(rows, u.offerRows(g)...)
+	add := func() {
+		if err := u.c.AddBuildPort(gs.addPath.Text()); err != nil {
+			u.setStatus = "Could not add: " + err.Error()
+		} else {
+			u.setStatus = "Added."
+			gs.addPath.SetText("")
+		}
+	}
 	rows = append(rows,
 		u.rowButton("b:scan:build", "Find Build ports on this device", func() {
 			added, err := u.c.ScanBuildPorts()
 			u.setStatus = scanStatus("Build", added, err)
 		}),
-		u.rowEditor("Add a port program by path", "", &gs.addPath),
-		u.rowButton("b:add:build", "Add program", func() {
-			if err := u.c.AddBuildPort(gs.addPath.Text()); err != nil {
-				u.setStatus = "Could not add: " + err.Error()
-			} else {
-				u.setStatus = "Added."
-				gs.addPath.SetText("")
-			}
-		}),
+		u.rowPath("Add a port program by path", "", &gs.addPath, askProgram("Add a Build port", add)),
+		u.rowButton("b:add:build", "Add program", add),
 		u.rowEditor("Extra arguments for every Build launch", "", &gs.args),
 	)
 	return rows
@@ -383,7 +402,7 @@ func (u *ui) serverRows() []setRow {
 			u.checkUpdate()
 		}),
 		u.rowHead("This device"),
-		u.rowEditor(fl(3), "", f(3)),
+		u.rowPath(fl(3), "", f(3), pathAsk{title: "Download folder"}),
 		u.rowEditor(fl(10), u.fields[10].hint, f(10)),
 		u.rowToggle("t:verify", &u.verifyFiles.Value, "Check installed files on every sync",
 			"re-downloads or re-unpacks whatever differs from the manager; slower, most of all with big Quake mods"),

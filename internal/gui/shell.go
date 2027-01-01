@@ -43,6 +43,7 @@ type place struct {
 
 // open shows one of the top sections, at the place where it was left.
 func (u *ui) open(s screen) {
+	u.browsing = nil
 	if s == u.screen {
 		return
 	}
@@ -286,6 +287,9 @@ func (u *ui) savesState() string {
 type hint struct{ key, does string }
 
 func (u *ui) hints() []hint {
+	if u.browsing != nil {
+		return u.browseHints()
+	}
 	switch u.screen {
 	case screenPlay:
 		return []hint{{"A", "Play"}, {"X", "Sync"}, {"LT RT", "Game"}, {"Start", "Source ports"}}
@@ -338,6 +342,8 @@ func (u *ui) bottomLine() layout.Widget {
 		return line(fmt.Sprintf("Syncing: %s of %s", fmtBytes(job.Done), fmtBytes(job.Total)), style{color: u.theme.fg})
 	case job.Running:
 		return line("Working…", style{color: u.theme.fg})
+	case u.browsing != nil:
+		return line("", style{})
 	case u.screen == screenGames || u.screen == screenServer && !(u.savesAsked && job.Finished):
 		return line("Changes save as you make them.", style{color: u.theme.fg})
 	case u.notice != "":

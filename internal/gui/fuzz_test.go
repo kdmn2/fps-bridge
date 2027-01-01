@@ -229,6 +229,8 @@ func TestRandomPresses(t *testing.T) {
 
 	c, programs := fuzzDevice(t)
 	good := c.Config().Clone()
+	topDir = os.Getenv("HOME") // never this machine's own folders
+	defer func() { topDir = "/" }()
 	u := newUI(c)
 	u.reload()
 	rnd := rand.New(rand.NewSource(seed))
@@ -336,9 +338,17 @@ func TestRandomPresses(t *testing.T) {
 					})
 					i := strconv.Itoa(rnd.Intn(6))
 					os.WriteFile(filepath.Join(os.Getenv("HOME"), "quake", "mod"+i, "s0.sav"), []byte(fmt.Sprint("here ", frame)), 0o644)
+					req, _ := http.NewRequest(http.MethodPut, good.ServerURL+"/saves/v1/devices/other/files/package/pkg_quake_"+i+"/ironwail/s0.sav", strings.NewReader(fmt.Sprint("there ", frame)))
+					if resp, err := http.DefaultClient.Do(req); err == nil {
+						resp.Body.Close()
+					}
 					u.checkSaves()
 				}
 			}
+		}
+		if len(u.conflicts()) > 0 && rnd.Intn(20) == 0 {
+			note("to the saves")
+			u.open(screenServer)
 		}
 		router.Queue(evs...)
 		ops.Reset()
@@ -361,6 +371,11 @@ func TestRandomPresses(t *testing.T) {
 		}
 		if u.binding != nil {
 			seen["choosing a key"]++
+		}
+		if b := u.browsing; b != nil {
+			if seen["choosing a path"]++; b.dir != "" && !inTop(b.dir) {
+				t.Fatalf("got to %s", b.dir)
+			}
 		}
 	}
 	for i := 0; (len(u.getting) > 0 || u.offersBusy) && i < 500; i++ { // downloads end before their folder goes
@@ -391,6 +406,9 @@ func TestRandomPresses(t *testing.T) {
 	}
 	if frames >= 100000 && seen["server saves taken"] == 0 {
 		t.Error("the server's version of a save was never chosen")
+	}
+	if frames >= 3000 && seen["choosing a path"] == 0 {
+		t.Error("never looked for a folder")
 	}
 	if frames >= 3000 && seen["questions"] == 0 {
 		t.Error("no sync ever asked anything")
