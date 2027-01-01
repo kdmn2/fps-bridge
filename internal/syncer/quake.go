@@ -26,7 +26,7 @@ type quakePlan struct {
 }
 
 // SyncQuake installs the selected collections' Quake packages, each as a gamedir of the Quake
-// base folder, where Quake ports and couch-quake find them. Doom packages are left to Sync.
+// base folder, where Quake ports find them. Doom packages are left to Sync.
 func SyncQuake(ctx context.Context, d Deps, selected []string) (*Result, error) {
 	return SyncGameDir(ctx, d, "quake", selected)
 }
@@ -80,7 +80,7 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 		res.Warnings = append(res.Warnings, msg)
 		d.logf("Warning: %s", msg)
 	}
-	pkgIDs, _, err := selectedPackages(ctx, d, game, selected, warn)
+	pkgIDs, err := selectedPackages(ctx, d, game, selected, warn)
 	if err != nil {
 		return nil, err
 	}

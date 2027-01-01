@@ -18,7 +18,6 @@ import (
 type portUI struct {
 	port    config.Port // name and config folder, kept as they were
 	family  string
-	show    widget.Bool
 	path    widget.Editor
 	args    widget.Editor
 	env     widget.Editor
@@ -51,7 +50,6 @@ func newPortUI(p config.Port) *portUI {
 	if r.family == "" {
 		r.family = "PrBoom"
 	}
-	r.show.Value = !p.Hidden
 	r.path, r.args, r.env, r.compat = singleLine(p.Path), singleLine(p.Args), singleLine(p.Env), singleLine(p.Compat)
 	r.compat.Filter = "0123456789"
 	r.problem = runner.ProgramProblem(p.Path)
@@ -62,7 +60,6 @@ func (r *portUI) config() config.Port {
 	p := r.port
 	p.Path = strings.TrimSpace(r.path.Text())
 	p.Family = r.family
-	p.Hidden = !r.show.Value
 	p.Args = strings.TrimSpace(r.args.Text())
 	p.Env = strings.TrimSpace(r.env.Text())
 	p.Compat = strings.TrimSpace(r.compat.Text())
@@ -119,18 +116,6 @@ func (u *ui) handleScreens(gtx layout.Context) {
 		u.loadLaunch()
 		u.screen = screenLaunch
 	}
-	for u.importBtn.Clicked(gtx) {
-		if err := u.saveSettings(); err != nil {
-			u.setStatus = "Could not save: " + err.Error()
-			continue
-		}
-		if err := u.c.ImportFromDoomRunner(); err != nil {
-			u.setStatus = "Import failed: " + err.Error()
-		} else {
-			u.setStatus = "Imported ports, IWAD folder and presets from DoomRunnerPlus."
-			u.loadSettings()
-		}
-	}
 	if u.screen == screenPorts {
 		for _, r := range u.portRows {
 			for r.famBtn.Clicked(gtx) {
@@ -147,34 +132,6 @@ func (u *ui) handleScreens(gtx layout.Context) {
 			if u.portRows[i].rmBtn.Clicked(gtx) {
 				u.portRows = append(u.portRows[:i], u.portRows[i+1:]...)
 				i--
-			}
-		}
-		for u.allPorts.Clicked(gtx) {
-			for _, r := range u.portRows {
-				r.show.Value = true
-			}
-		}
-		for u.noPorts.Clicked(gtx) {
-			for _, r := range u.portRows {
-				r.show.Value = false
-			}
-		}
-		for u.applyPorts.Clicked(gtx) {
-			if err := u.savePorts(); err != nil {
-				u.portStatus = "Could not save: " + err.Error()
-				continue
-			}
-			r, err := u.c.UpdateLauncherEntries()
-			switch {
-			case err != nil:
-				u.portStatus = "Could not update launchers: " + err.Error()
-			case r.Note != "":
-				u.portStatus = r.Note
-			default:
-				u.portStatus = "Launchers now: " + strings.Join(r.Written, ", ")
-				if len(r.Removed) > 0 {
-					u.portStatus += ". Deleted: " + strings.Join(r.Removed, ", ")
-				}
 			}
 		}
 		for u.scanBtn.Clicked(gtx) {
@@ -225,7 +182,7 @@ func (u *ui) handleScreens(gtx layout.Context) {
 			if err := u.saveLaunch(); err != nil {
 				u.setStatus = "Could not save: " + err.Error()
 			} else {
-				u.setStatus = "Launch settings saved. They apply when launcher files are created."
+				u.setStatus = "Launch settings saved."
 			}
 			u.screen = screenGames
 		}
@@ -305,26 +262,13 @@ func (u *ui) doneRow(status string) layout.Widget {
 func (u *ui) portsView(gtx layout.Context) layout.Dimensions {
 	rows := []layout.Widget{
 		u.label("Source ports", u.theme.heading, 26),
-		u.label("Only ports that exist on this device and are executable are listed. Tick the ones that should get their own entry under Choose launcher in couch-doom; the launcher files (<download folder>/launchers/<port>.json) of unticked ports are deleted. Arguments, environment and compatibility mode are added to presets launched with that port.", muted, 14),
-		func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.button(gtx, &u.allPorts, "Tick all", false, true) }),
-				layout.Rigid(layout.Spacer{Width: u.dp(8)}.Layout),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return u.button(gtx, &u.noPorts, "Untick all", false, true)
-				}),
-				layout.Rigid(layout.Spacer{Width: u.dp(8)}.Layout),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return u.button(gtx, &u.applyPorts, "Apply now (create / delete launcher files)", true, true)
-				}),
-			)
-		},
+		u.label("Only ports that exist on this device and are executable are listed. Arguments, environment and compatibility mode are used whenever that port starts a map.", muted, 14),
 	}
 	for _, r := range u.portRows {
 		r := r
 		head := func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, u.check(&r.show, r.port.Name+"  (own launcher in couch-doom)")),
+				layout.Flexed(1, u.strong(runner.Title(r.port.Name), 18)),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return u.button(gtx, &r.famBtn, "Family: "+r.family, false, true)
 				}),
@@ -339,7 +283,7 @@ func (u *ui) portsView(gtx layout.Context) layout.Dimensions {
 		parts = append(parts,
 			u.editor("Extra arguments", "e.g. +vid_preferbackend 3", &r.args),
 			u.editor("Environment (KEY=VALUE KEY2=VALUE2)", "", &r.env),
-			u.editor("Compatibility mode (number; blank = keep)", "", &r.compat),
+			u.editor("Compatibility mode (number; blank = the port's own)", "", &r.compat),
 		)
 		rows = append(rows, u.card(u.stack(parts...)))
 	}
@@ -364,7 +308,7 @@ func (u *ui) portsView(gtx layout.Context) layout.Dimensions {
 func (u *ui) launchView(gtx layout.Context) layout.Dimensions {
 	rows := []layout.Widget{
 		u.label("Launch settings", u.theme.heading, 26),
-		u.label(fmt.Sprintf("Applied to the launcher files fps-bridge writes. Empty or unticked means: keep what is already there."), muted, 14),
+		u.label("Used for every start of a Doom map. Empty or unticked means: as set in the port itself.", muted, 14),
 		u.editor("Launch prefix (command put in front of the port)", "gamemoderun", &u.lPrefix),
 		u.editor("Extra arguments for every launch", "", &u.lArgs),
 		u.editor("Environment for every launch (KEY=VALUE KEY2=VALUE2)", "", &u.lEnv),

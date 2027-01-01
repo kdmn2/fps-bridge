@@ -552,7 +552,7 @@ func scopeTitle(st *state.State, scope string) string {
 		if p, ok := st.Build[id]; ok && p.Title != "" {
 			return p.Title
 		}
-		if t, _ := st.Packages[id].Preset["name"].(string); t != "" {
+		if t := st.Packages[id].Title; t != "" {
 			return t
 		}
 		return id

@@ -69,13 +69,24 @@ func (u *ui) playView(gtx layout.Context) layout.Dimensions {
 			right(func(gtx layout.Context) layout.Dimensions { return u.heroView(gtx, hero, busy) }),
 			right(u.gameChips), u.gapY(10),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				u.zone(zPlay, &u.playList, len(rest))
+				var rowOf []int // Play in every row, and beside it the port where there is a choice
+				first := make([]int, len(rest))
+				for i, p := range rest {
+					first[i] = len(rowOf)
+					if rowOf = append(rowOf, i); p.Choice {
+						rowOf = append(rowOf, i)
+					}
+				}
+				u.zone(zPlay, &u.playList, len(rowOf))
+				z := u.nav.zones[zPlay]
+				z.rowOf = rowOf
+				u.nav.zones[zPlay], u.playRows = z, rowOf
 				u.links(zPlay, navLinks{up: zFilter})
 				if len(rest) == 0 {
 					return layout.Dimensions{Size: gtx.Constraints.Min}
 				}
 				return u.list(&u.playList).Layout(gtx, len(rest), func(gtx layout.Context, i int) layout.Dimensions {
-					return u.inset(0, 0, 6, 0).Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.playRow(gtx, i, rest[i], busy) })
+					return u.inset(0, 0, 6, 0).Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.playRow(gtx, first[i], rest[i], busy) })
 				})
 			}))
 	})
@@ -136,7 +147,14 @@ func (u *ui) heroView(gtx layout.Context, p *ctl.PlayItem, busy bool) layout.Dim
 					return layout.Dimensions{}
 				}
 				gtx.Constraints.Min.X = gtx.Dp(u.dp(220))
-				return u.navButton(gtx, zHero, 0, b, act, btnPrimary, 76, !busy && (p == nil || p.Ready))
+				play := func(gtx layout.Context) layout.Dimensions {
+					return u.navButton(gtx, zHero, 0, b, act, btnPrimary, 76, !busy && (p == nil || p.Ready))
+				}
+				if p == nil || !p.Choice {
+					return play(gtx)
+				}
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(play), u.gapY(8),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.portButton(gtx, zHero, 1, *p, 220, busy) }))
 			}))
 	})
 }
@@ -172,7 +190,8 @@ func (u *ui) gameChips(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-func (u *ui) playRow(gtx layout.Context, i int, p ctl.PlayItem, busy bool) layout.Dimensions {
+// playRow is one line of the list; item is its first control's place in the zone.
+func (u *ui) playRow(gtx layout.Context, item int, p ctl.PlayItem, busy bool) layout.Dimensions {
 	b := u.clk("play:" + p.Game + ":" + p.ID)
 	for b.Clicked(gtx) {
 		if !busy { // A on a focused button arrives even while it is disabled
@@ -196,7 +215,15 @@ func (u *ui) playRow(gtx layout.Context, i int, p ctl.PlayItem, busy bool) layou
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, kids...)
 			}), u.gapX(12), layout.Rigid(u.note(playedText(p), 15)), u.gapX(14),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return u.navButton(gtx, zPlay, i, b, "Play", btnQuiet, 44, p.Ready && !busy)
+				return u.navButton(gtx, zPlay, item, b, "Play", btnQuiet, 44, p.Ready && !busy)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !p.Choice {
+					return layout.Dimensions{}
+				}
+				return u.inset(0, 0, 0, 8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return u.portButton(gtx, zPlay, item+1, p, 176, busy)
+				})
 			}))
 	})
 }

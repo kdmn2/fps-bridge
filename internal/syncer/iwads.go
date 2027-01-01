@@ -19,7 +19,7 @@ import (
 type iwadIndex struct {
 	d      Deps
 	dir    string // the IWAD folder
-	files  []runner.IWAD
+	files  []string
 	hashed bool
 	bySum  map[string]string
 
@@ -34,22 +34,26 @@ type iwadFile struct {
 	GameID, Title string
 }
 
-func newIwadIndex(d Deps, doc *runner.Doc) *iwadIndex {
-	return &iwadIndex{d: d, dir: doc.IWADDir(), files: doc.IWADs(), bySum: map[string]string{}, spoken: map[string]bool{}}
+func newIwadIndex(d Deps) *iwadIndex {
+	dir := d.Cfg.IWADDir
+	if dir == "" {
+		dir = filepath.Join(d.Cfg.LibraryDir, "iwads")
+	}
+	return &iwadIndex{d: d, dir: dir, files: runner.ListIWADs(dir), bySum: map[string]string{}, spoken: map[string]bool{}}
 }
 
 func (x *iwadIndex) find(trusted []string) (string, error) {
 	if !x.hashed {
 		for _, f := range x.files {
-			if st, err := os.Stat(f.Path); err != nil || st.IsDir() {
+			if st, err := os.Stat(f); err != nil || st.IsDir() {
 				continue
 			}
-			sum, err := fetch.HashFile(f.Path)
+			sum, err := fetch.HashFile(f)
 			if err != nil {
 				continue
 			}
 			if _, dup := x.bySum[sum]; !dup {
-				x.bySum[sum] = f.Path
+				x.bySum[sum] = f
 			}
 		}
 		x.hashed = true
@@ -220,8 +224,8 @@ func (x *iwadIndex) original(ctx context.Context, slug, iwad string) (string, er
 		return p, err
 	}
 	for _, f := range x.files {
-		if runner.GameOfIWAD(f.Path).Title == game.Needs() {
-			return f.Path, nil
+		if runner.GameOfIWAD(f).Title == game.Needs() {
+			return f, nil
 		}
 	}
 	return "", fmt.Errorf("%s needs the IWAD of %s too, which is neither in the IWAD folder nor on the server", game.Title, game.Needs())
@@ -274,12 +278,11 @@ func (x *iwadIndex) voices(ctx context.Context, gameID, iwad string) {
 	}
 }
 
-// named finds the player's own IWAD of a game by its file name: for a game whose right versions the
-// server does not know.
+// named finds the player's own IWAD by its file name ("" finds none).
 func (x *iwadIndex) named(want string) string {
 	for _, f := range x.files {
-		if want != "" && strings.EqualFold(filepath.Base(f.Path), filepath.Base(want)) && fsutil.Exists(f.Path) {
-			return f.Path
+		if want != "" && strings.EqualFold(filepath.Base(f), filepath.Base(want)) && fsutil.Exists(f) {
+			return f
 		}
 	}
 	return ""

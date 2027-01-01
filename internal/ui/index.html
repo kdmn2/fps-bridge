@@ -35,6 +35,7 @@
   .colrow { display:flex; gap:6px; align-items:stretch; } .colrow > label { flex:1; min-width:0; }
   .colrow > button { min-width:52px; margin-bottom:6px; } .items { margin-left:28px; }
   .items label.row { min-height:44px; padding:6px 12px; }
+  .port { flex:none; width:11rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .grow { flex:1; min-width:0; } .badges { display:flex; gap:4px; }
   .mut { color:var(--mut); font-size:.9rem; } .err { color:var(--err); font-weight:600; } .warn { color:#f0b43c; font-size:.9rem; } .ok { color:var(--ok); font-weight:600; }
   .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px; }
@@ -173,13 +174,31 @@ function renderPlay() {
   if (!items.length) { $('play').className = 'mut'; $('play').textContent = 'Nothing to play yet: tick collections and press Sync.'; return; }
   $('play').className = '';
   $('play').innerHTML = items.map((p, i) => `<div class="prow">${badge(p.game)}
-    <span class="grow"><strong>${esc(p.title)}</strong><br><span class="${p.ready ? 'mut' : 'err'}">${esc(p.ready ? p.sub : p.problem || p.sub)}</span></span>
-    <button data-i="${i}" ${p.ready ? '' : 'disabled'}>Play</button></div>`).join('');
-  document.querySelectorAll('#play button').forEach(b => b.onclick = async () => {
+    <span class="grow"><strong>${esc(p.title)}</strong><br><span class="${p.ready ? 'mut' : 'err'}">${esc(p.ready ? p.sub : p.problem || p.sub)}</span>${p.note ? `<br><span class="warn">${esc(p.note)}</span>` : ''}</span>
+    <button data-i="${i}" ${p.ready ? '' : 'disabled'}>Play</button>${p.choice ? `<button class="port" data-port="${i}" title="Choose the source port for ${esc(p.title)}">${esc(p.port || 'Choose a port')}</button>` : ''}</div>`).join('');
+  document.querySelectorAll('#play button[data-port]').forEach(b => b.onclick = () => choosePort(items[+b.dataset.port], b));
+  document.querySelectorAll('#play button[data-i]').forEach(b => b.onclick = async () => {
     const p = items[+b.dataset.i];
     try { await api('/api/play', { game:p.game, id:p.id }); $('summary').innerHTML = `<span class="ok">Started ${esc(p.title)}</span>`; }
     catch (e) { $('summary').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   });
+}
+/* The port button turns into a list; leaving it without a change brings the button back. */
+async function choosePort(p, b) {
+  const say = e => $('summary').innerHTML = `<span class="err">${esc(e.message)}</span>`;
+  let c;
+  try { c = await api(`/api/play/port?game=${p.game}&id=${encodeURIComponent(p.id)}`); } catch (e) { return say(e); }
+  const s = document.createElement('select');
+  s.className = 'port'; s.setAttribute('aria-label', 'Source port for ' + p.title);
+  s.innerHTML = `<option value="">Automatic${c.auto ? ': ' + esc(c.auto) : ''}</option>` + c.ports.map(o =>
+    `<option value="${esc(o.label)}" ${o.label === c.chosen ? 'selected' : ''} ${o.off ? 'disabled' : ''}>${esc(o.label)}${o.note ? ` (${esc(o.note)})` : ''}</option>`).join('');
+  b.replaceWith(s); s.focus();
+  s.onblur = renderPlay;
+  s.onchange = async () => {
+    s.onblur = null;
+    try { await api('/api/play/port', { game:p.game, id:p.id, port:s.value }); play = await api('/api/play'); } catch (e) { say(e); }
+    renderPlay();
+  };
 }
 async function loadLibrary() {
   $('cols').className = 'mut'; $('cols').textContent = 'Loading…';
@@ -243,9 +262,8 @@ function renderSettings() {
   } else if (g) {
     h = `<h3>${badge(g.id)} ${esc(g.title)}</h3>` + check('shown', `Show ${g.title} in the library`, g.shown, 'off: hidden and not synced');
     if (g.id === 'doom') {
-      h += field('engine', 'Engine for new presets', c.engine, '(blank = automatic)') + field('default_iwad', 'IWAD when a map names none', c.default_iwad, '(blank = DOOM2.WAD)') +
-        field('iwad_dir', 'IWAD folder', c.iwad_dir) + field('options_path', 'DoomRunnerPlus options.json', c.options_path) +
-        field('couchdoom_state_dir', 'couch-doom state folder', c.couchdoom_state_dir);
+      h += field('engine', 'Port that starts Doom maps', c.engine, '(blank = automatic)') + field('default_iwad', 'IWAD when a map names none', c.default_iwad, '(blank = DOOM2.WAD)') +
+        field('iwad_dir', 'IWAD folder', c.iwad_dir);
     } else if (g.id === 'build') {
       h += `<p class="mut">Game data is never downloaded. Found in Steam (also on the SD card), GOG and Heroic folders; type a folder to override.</p>` +
         g.data.map(d => field('data_' + d.slug, d.title, d.dir, d.found ? 'found: ' + d.found : 'not found: ' + d.file)).join('') +
@@ -288,7 +306,7 @@ async function loadConflicts() {
 function collect() {
   const v = id => $(id) ? $(id).value : undefined, b = id => $(id) ? String($(id).checked) : undefined;
   const body = {};
-  for (const k of ['server_url', 'token', 'saves_token', 'device_id', 'library_dir', 'engine', 'default_iwad', 'iwad_dir', 'options_path', 'couchdoom_state_dir']) if (v(k) !== undefined) body[k] = v(k);
+  for (const k of ['server_url', 'token', 'saves_token', 'device_id', 'library_dir', 'engine', 'default_iwad', 'iwad_dir']) if (v(k) !== undefined) body[k] = v(k);
   for (const k of ['auto_sync_saves', 'device_saves', 'verify_files']) if (b(k) !== undefined) body[k] = b(k);
   const g = st.games.find(x => x.id === section);
   if (g) {

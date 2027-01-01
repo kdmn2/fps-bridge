@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"fps-bridge/internal/bmm"
 	"fps-bridge/internal/build"
 	"fps-bridge/internal/config"
-	"fps-bridge/internal/couchdoom"
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/state"
 	"fps-bridge/internal/syncer"
@@ -389,9 +387,6 @@ func (c *Controller) StartLibrary(selected []string, cols []LibraryCollection, o
 			c.mutate(func(j *Job) { j.Log = append(j.Log, "— "+title+" —"); j.Done, j.Total = 0, 0 })
 			deps := syncer.Deps{
 				Cfg: &cfg, Client: bmm.New(cfg.ServerURL, cfg.Token), State: st, DeleteFiles: deleteFiles,
-				LocateCouchDoom: func() (string, string) {
-					return couchdoom.Locate(fsutil.Home(), filepath.SplitList(os.Getenv("PATH")))
-				},
 				Log:      func(m string) { c.mutate(func(j *Job) { j.Log = append(j.Log, m) }) },
 				Progress: func(n int64) { c.mutate(func(j *Job) { j.Done += n }) },
 				Total:    func(n int64) { c.mutate(func(j *Job) { j.Total = n }) },
@@ -435,9 +430,11 @@ func (c *Controller) StartLibrary(selected []string, cols []LibraryCollection, o
 // PlayItem is one thing the Play list can start.
 type PlayItem struct {
 	Game    string // family
-	ID      string // package id; "" = the game's own launcher (couch-doom, couch-quake, plain Quake)
+	ID      string // package id; "" = the game itself
 	Title   string
-	Sub     string // base game, port, map
+	Sub     string // base game, map
+	Port    string // label of the port it starts with, "" when there is none
+	Choice  bool   // there are ports to choose from (PortChoice)
 	Ready   bool   // false: Problem says why it cannot start
 	Problem string
 	Note    string // something to know that does not keep it from starting
@@ -456,7 +453,6 @@ func (c *Controller) PlayItems() []PlayItem {
 	if err != nil {
 		return nil
 	}
-	home := fsutil.Home()
 	var out []PlayItem
 	for _, g := range cfg.ShownGames() {
 		var items []PlayItem
@@ -466,12 +462,9 @@ func (c *Controller) PlayItems() []PlayItem {
 		case config.GameQuake, config.GameQuake2, config.GameHalfLife:
 			title := config.GameTitle(g)
 			if g == config.GameQuake {
-				if label, err := GamePlayCommandLabel(cfg, st, g, home); err == nil {
-					t := "Quake"
-					if label == "couch-quake" {
-						t = "couch-quake"
-					}
-					items = append(items, PlayItem{Game: g, Title: t, Sub: "Quake · " + label, Ready: true})
+				if _, _, err := GamePlayCommand(cfg, st, g, "", ""); err == nil {
+					_, p, note, _ := portOf(cfg, st, g, "", "")
+					items = append(items, PlayItem{Game: g, Title: title, Sub: "The game itself", Port: p.Label(), Note: note, Ready: true})
 				}
 			}
 			for _, m := range gameMods(st, g, cfg.For(g).BaseDir) {
@@ -479,10 +472,10 @@ func (c *Controller) PlayItems() []PlayItem {
 				if sm := m.startMap(); sm != "" {
 					sub += " · starts at " + sm
 				}
-				it := PlayItem{Game: g, ID: m.PackageID, Title: m.Title, Note: portNote(cfg, g, m.Port)}
-				if p, err := modPort(cfg, g, m.Port, ""); err == nil {
-					it.Ready = true
-					sub += " · " + p.Label()
+				it := PlayItem{Game: g, ID: m.PackageID, Title: m.Title}
+				p, note, err := modPort(cfg, st, g, m.PackageID, m.Port, "")
+				if it.Note = note; err == nil {
+					it.Ready, it.Port = true, p.Label()
 				} else {
 					it.Problem = err.Error()
 				}
@@ -495,10 +488,9 @@ func (c *Controller) PlayItems() []PlayItem {
 				it := PlayItem{Game: g, ID: m.PackageID, Title: m.Title, Sub: m.BaseGame}
 				if bg != nil {
 					it.Sub = bg.Title
-					it.Note = portNote(cfg, g, m.Port)
-					if p, err := buildModPort(cfg, bg, m, ""); err == nil {
-						it.Sub += " · " + p.Name
-						it.Ready = true
+					p, note, err := buildModPort(cfg, st, bg, m, "")
+					if it.Note = note; err == nil {
+						it.Ready, it.Port = true, p.Label()
 					} else {
 						it.Problem = err.Error()
 					}
@@ -515,31 +507,30 @@ func (c *Controller) PlayItems() []PlayItem {
 		}
 		sort.SliceStable(items, func(i, j int) bool {
 			if (items[i].ID == "") != (items[j].ID == "") {
-				return (items[i].ID == "") == (g != config.GameDoom) // the game's own launcher first, couch-doom last
+				return items[i].ID == "" // the game itself first
 			}
 			return strings.ToLower(items[i].Title) < strings.ToLower(items[j].Title)
 		})
 		out = append(out, items...)
+	}
+	choice := map[string]bool{}
+	for _, g := range config.AllGames {
+		for _, p := range cfg.For(g).Ports {
+			choice[g] = choice[g] || p.Problem() == ""
+		}
 	}
 	totals := playTotals()
 	for i := range out {
 		it := &out[i]
 		t := totals[it.Game+"|"+it.ID]
 		it.Last, it.Seconds, it.Failed = t.Last, t.Seconds, t.Failed
-		it.Picture = PictureOf(it.ID)
+		it.Picture, it.Choice = PictureOf(it.ID), choice[it.Game]
 	}
 	return out
 }
 
-// GamePlayCommandLabel is what "play --game <game>" without a mod would start, or an error.
-func GamePlayCommandLabel(cfg config.Config, st *state.State, game, home string) (string, error) {
-	_, label, err := GamePlayCommand(cfg, st, game, "", "", home, filepath.SplitList(os.Getenv("PATH")))
-	return label, err
-}
-
 // StartPlay starts a Play entry as a separate process and returns at once (the web page's Play):
-// couch-doom itself, or "fps-bridge play --game <game> [--mod <id>]", which syncs saves around
-// the game. The window uses its own hand-over instead, to stay in Game Mode's focus.
+// "fps-bridge play --game <game> [--mod <id>]", which syncs saves around the game. The window uses its own hand-over instead, to stay in Game Mode's focus.
 func (c *Controller) StartPlay(game, id string) error {
 	var item *PlayItem
 	for _, p := range c.PlayItems() {
@@ -554,28 +545,18 @@ func (c *Controller) StartPlay(game, id string) error {
 	if !item.Ready {
 		return fmt.Errorf("cannot start %s: %s", item.Title, item.Problem)
 	}
-	var cmd *exec.Cmd
-	if game == config.GameDoom && id == "" {
-		p, err := couchdoom.Program(c.Config().CouchDoomPath)
-		if err != nil {
+	self := os.Getenv("APPIMAGE")
+	if self == "" {
+		var err error
+		if self, err = os.Executable(); err != nil {
 			return err
 		}
-		cmd = exec.Command(p)
-		cmd.Dir = filepath.Dir(p)
-	} else {
-		self := os.Getenv("APPIMAGE")
-		if self == "" {
-			var err error
-			if self, err = os.Executable(); err != nil {
-				return err
-			}
-		}
-		args := []string{"--config", c.CfgPath, "play", "--game", game}
-		if id != "" {
-			args = append(args, "--mod", id)
-		}
-		cmd = exec.Command(self, args...)
 	}
+	args := []string{"--config", c.CfgPath, "play", "--game", game}
+	if id != "" {
+		args = append(args, "--mod", id)
+	}
+	cmd := exec.Command(self, args...)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

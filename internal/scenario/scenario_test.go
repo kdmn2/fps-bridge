@@ -423,7 +423,7 @@ func (d *device) requireReady(t *testing.T, j ctl.Job) {
 				t.Errorf("%s: %q", p.title, args)
 			}
 		} else {
-			cmd, _, err := ctl.GamePlayCommand(cfg, st, p.family, p.id, "", d.home, nil)
+			cmd, _, err := ctl.GamePlayCommand(cfg, st, p.family, p.id, "")
 			if err != nil {
 				t.Errorf("%s: %v", p.title, err)
 				continue

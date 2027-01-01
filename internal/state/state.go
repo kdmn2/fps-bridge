@@ -10,15 +10,15 @@ import (
 	"fps-bridge/internal/fsutil"
 )
 
-// Package is one synced package: its preset and the files it brought.
+// Package is one synced Doom map: what a port loads, and the files it brought.
 type Package struct {
-	Title     string         `json:"title,omitempty"` // "" from bridges up to v0.24: the preset's name
-	Port      string         `json:"port,omitempty"`  // port key the server names for the package
-	ReleaseID string         `json:"release_id"`
-	Preset    map[string]any `json:"preset"`
-	DescKey   string         `json:"desc_key,omitempty"`  // file name used in couch-doom descriptions.json
-	Dirs      []string       `json:"dirs"`                // library directories used by this package
-	BaseIWAD  string         `json:"base_iwad,omitempty"` // the original's IWAD, when the preset's is an add-on (Deathkings: Hexen's)
+	Title     string   `json:"title,omitempty"`
+	Port      string   `json:"port,omitempty"` // port key the server names for the package
+	ReleaseID string   `json:"release_id"`
+	IWAD      string   `json:"iwad,omitempty"`
+	Files     []string `json:"files,omitempty"`     // in load order
+	BaseIWAD  string   `json:"base_iwad,omitempty"` // the original's IWAD, when IWAD is an add-on (Deathkings: Hexen's)
+	Dirs      []string `json:"dirs"`                // library directories used by this package
 }
 
 // DoomGame is a game on Doom's engine chosen to be played on its own, without a map.
@@ -65,7 +65,6 @@ type State struct {
 	Configs      map[string]SaveBase `json:"configs,omitempty"`
 	ConfigsSpace string              `json:"configs_space,omitempty"`
 	Selected     []string            `json:"selected_collections"`
-	Groups       []string            `json:"groups,omitempty"`     // separator titles fps-bridge owns in options.json
 	Packages     map[string]Package  `json:"packages"`             // by packageId
 	DoomGames    map[string]DoomGame `json:"doom_games,omitempty"` // by the server's game slug
 	// Quake mode keeps its own choice of collections and its own installs.
@@ -77,11 +76,19 @@ type State struct {
 	GameSelected map[string][]string `json:"game_selected_collections,omitempty"`
 	// NoMusic are the base games' music ZIPs on the server (SHA-256) the player did not want.
 	NoMusic []string `json:"no_music,omitempty"`
-	path    string
+	// CouchDoomKeys and Groups are what bridges up to v0.29 wrote for couch-doom: the maps in its
+	// descriptions.json and the titles in the presets file. Kept until that is taken out again.
+	CouchDoomKeys []string `json:"couchdoom_keys,omitempty"`
+	Groups        []string `json:"groups,omitempty"`
+
+	mapPorts map[string]MapPort
+	path     string
 }
 
 func Load(dir string) (*State, error) {
 	s := &State{Packages: map[string]Package{}, Quake: map[string]QuakePackage{}, Build: map[string]BuildPackage{}, path: filepath.Join(dir, "state.json")}
+	// Without that record every map just starts with the game's port.
+	s.mapPorts, _ = loadMapPorts(dir)
 	data, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
@@ -94,6 +101,9 @@ func Load(dir string) (*State, error) {
 	}
 	if s.Packages == nil {
 		s.Packages = map[string]Package{}
+	}
+	if err := s.fromPresets(data); err != nil {
+		return nil, err
 	}
 	if s.Quake == nil {
 		s.Quake = map[string]QuakePackage{}

@@ -4,12 +4,11 @@
 
 Small companion app for the Steam Deck. It pulls the collections you choose from a
 [Boomer Map Manager](https://github.com/kdmn2/boomer-map-manager) server, starts each map with the right
-source port and keeps the saves in sync. [couch-doom](https://github.com/KrisEnigma/couch-doom) is optional:
-when it is there, it lists the Doom maps too.
+source port and keeps the saves in sync.
 
 ```
 Boomer Map Manager  --/api/v1 (read-only)-->  fps-bridge  --starts-->  source ports
-                                                  |                    (couch-doom presets, if it is here)
+                                                  |
                                                   +--downloads--> ~/Games/fps-bridge/releases/<id>/
 ```
 
@@ -21,8 +20,7 @@ This app was called doom-bridge up to v0.9.0. On its first start, fps-bridge mov
 `~/Games/doom-bridge` if that folder exists. Quake gamedirs installed under the old name (marker
 `.doom-bridge-install.json`) are still recognised; the next sync writes the new marker
 `.fps-bridge-install.json`. `DOOM_BRIDGE_SCALE` still works as a fallback for `FPS_BRIDGE_SCALE`.
-The couch-doom presets file keeps its name, `launchers/doom-bridge.json`, so couch-doom and your
-own presets in it are not disturbed. Releases also carry the binary and AppImage under the old
+Releases also carry the binary and AppImage under the old
 asset names, so copies installed before the rename still update.
 
 ## Use
@@ -32,7 +30,7 @@ scripts/build-linux.sh ./cmd/fps-bridge   # needs Docker; builds dist/fps-bridge
 ./fps-bridge          # opens the window (add it to Steam as a non-Steam game for Game Mode)
 ./fps-bridge web      # same screen as a local web page for a desktop browser
 ./fps-bridge sync     # headless: re-sync the collections chosen last time
-./fps-bridge play     # headless: sync saves, run couch-doom, sync saves again
+./fps-bridge play --mod sunlust   # headless: sync saves, play a Doom map, sync saves again
 ```
 
 First run: the window opens on **Saves and server**; enter the server URL and the read-only API
@@ -68,8 +66,8 @@ server**. A row of chips filters Play and Get maps to one game; the window wears
   package of a ticked collection keeps the others ticked one by one. Packages that are in no
   collection on the server are listed under **Other**. Each package row says whether it is on this
   device.
-- **Play**: every synced Doom map, every installed Quake / Quake II / Half-Life mod and Build package, couch-quake
-  (or plain Quake), and couch-doom if it is here. Each entry says which port starts it, or why it cannot start. Play syncs saves before
+- **Play**: every synced Doom map, every installed Quake / Quake II / Half-Life mod and Build package, and the games
+  themselves. The button beside Play names the port that starts an entry and changes it for that one (see below). Play syncs saves before
   and after and reopens the window when the game closes.
 - **Sync all games** (or **Sync <game>** while filtered) runs each game's sync in turn; a game that cannot sync
   (no game folder set, say) is reported and the others still run.
@@ -77,8 +75,8 @@ server**. A row of chips filters Play and Get maps to one game; the window wears
 **Source ports** lists the games; the open one shows its page and, below its name, its ports. A game's page
 shows or hides the game (hidden games are left out of the library and of syncs), its game folder (found
 folders are offered, and one without the game in it says so; choose another with **…** or type it) and which port starts its maps.
-Build has a data folder per base game instead and lists each game's port order. Doom keeps its couch-doom
-launcher settings there. Everything saves as it is changed; a text when its field is left.
+Build has a data folder per base game instead and lists each game's port order. Doom has its
+launch settings there. Everything saves as it is changed; a text when its field is left.
 
 **Controller, touch, mouse and keyboard** all work. Touch targets are whole rows and big buttons. With a
 controller (read from `/dev/input/js*`; in Game Mode the Steam Input virtual pad is used and the physical one
@@ -163,15 +161,21 @@ and the window says why; if the bridge is killed during a game, its next start p
 After a game the bridge compares the config the port wrote with what it was given. When you changed something
 in the game's own menu, Play asks whether it is for every map, only for that one, or to be undone.
 
-A package can name its source port on the server; the bridge uses it when it is here, else the usual
-one with a note.
+Which port starts a map, a mod or a game, in this order:
+
+1. the one you chose for it with the button beside **Play** ("Automatic" there takes the choice back);
+2. the one its package names on the server;
+3. the one it was first played with: its saved games are that port's, so choosing another default port later
+   changes only what was not played yet;
+4. the game's port under **Source ports**.
+
+A port that is no longer on the device is passed over, with a note. `--port` on the command line is for that time
+only. The choices and first ports are this device's own, in `map-ports.json` beside the state file.
 
 ## Doom
 
-The bridge starts Doom maps itself; couch-doom is not needed. Which port a map gets, in this order: the one asked for
-(`--port`), the one its package names on the server, the port chosen on Doom's page under Source ports (Automatic takes
-UZDoom, Nugget Doom, Helion, GZDoom, Woof!, DSDA-Doom, then any other). A map with ZScript, DECORATE, ACS or a ZDoom map
-format goes to UZDoom or its kind when the chosen port is another one, with a note. The launch settings (prefix, pistol
+Doom works like the other games. Automatic on its page under Source ports takes the first of these that is here (UZDoom, Nugget Doom, Helion, GZDoom, Woof!, DSDA-Doom, then any other). A map with ZScript, DECORATE, ACS or a ZDoom map
+format goes to UZDoom or its kind when the default port is another one, with a note. The launch settings (prefix, pistol
 start and so on) are left out for a port that has no such switch.
 
 **UZDoom, Nugget Doom and Helion have settings pages** with tabs for controls, buttons, picture, sound and game. Unlike
@@ -185,16 +189,18 @@ no gyro.
 
 `fps-bridge play --game doom --mod <package id or title> [--port nugget-doom]` starts one map.
 
+**couch-doom** is no longer used (since v0.30). The first start of that version takes out what earlier ones wrote for it:
+their launchers in its menu (`settings.ini`, the old one is kept as `settings.ini.bridge-bak`), their map descriptions, and
+the files in `<library>/launchers`. couch-doom itself and all saved games stay; presets of your own in the bridge's file are
+kept as `doomrunner-presets.json` beside the state file.
+
 ## Quake
 
 The same server also holds Quake mods (packages whose `family` is `quake`).
 
 `--mod` takes an installed mod's gamedir, package id or title; `--port` a configured Quake port's name,
 label, Flatpak ID or program. Flags may come before or after the command. `play` needs no server: the
-gamedir, base game and start map of each installed mod are kept in the state file. couch-quake is looked for
-where couch-doom is (`~/Apps`, `~/Applications`, `~/Games`, `~/Documents`, `~/Downloads`, `~/.local/bin`,
-`~/Desktop`, PATH) as `couch-quake`, `CouchQuake` or an AppImage of either. `fps-bridge play` without
-`--game` (or with `--game doom` and no `--mod`) still runs couch-doom as before. For a Steam shortcut, use the launch option
+gamedir, base game and start map of each installed mod are kept in the state file. For a Steam shortcut, use the launch option
 `play --game quake --mod <gamedir>`.
 
 **Settings → Quake** keeps its own values: the Quake **game folder** (the folder holding
@@ -246,11 +252,9 @@ where couch-doom is (`~/Apps`, `~/Applications`, `~/Games`, `~/Documents`, `~/Do
      folder goes, except what the game wrote there.
 
 Unticking a collection keeps its mods installed unless "also remove mods no longer selected" is ticked; then
-the installed files and the downloads go, while saves and configs stay in the folder. No couch-doom presets are
-written for Quake: couch-quake (and any port's mod menu) lists the gamedirs of the base folder.
+the installed files and the downloads go, while saves and configs stay in the folder.
 
-The **Play** list shows the installed mods, plus couch-quake (or plain Quake when couch-quake is
-not found). Each entry runs the same flow as `play --game quake`, then reopens the window. A mod starts with `-basedir <base folder> -game <gamedir>`, plus `-hipnotic` / `-rogue` for
+The **Play** list shows the installed mods and plain Quake. Each entry runs the same flow as `play --game quake`, then reopens the window. A mod starts with `-basedir <base folder> -game <gamedir>`, plus `-hipnotic` / `-rogue` for
 mission-pack mods, the extra arguments, and `+map <startMap>` when the release names one.
 
 **Saves**: saves sync also covers Quake, per installed package and port, like Doom's per package and port:
@@ -282,12 +286,8 @@ to every release for double-click use) updates the AppImage file itself from the
 Builds without a version (`dev`, the default) never check.
 Publish a version with `scripts/release.sh v1.2.3` (needs `gh` and Docker; the repo must be public).
 
-## couch-doom and saves
+## Saved games
 
-- fps-bridge looks for the couch-doom program (in `~/Apps`, `~/Games`, `~/Documents`,
-  `~/.local/bin`, PATH) and, if found, shows **Open couch-doom**, which runs it and returns afterwards; it hands the window over to
-  afterwards. A downloaded couch-doom build reads `descriptions.json` from a `state/` folder beside its
-  program, so that folder is used automatically; a sync warns if the configured folder differs.
 - Each package gets its own save folder per source port, `<library>/saves/<package id>/<port>` by default. The **Saves folder** setting moves it, e.g. `~/Documents/games/doom/saves/<package>/<port>`: `~` is your home folder, `<package>` the package id and `<port>` the source port; a folder without placeholders gets `<package>/<port>` appended (set per
   preset as DoomRunner's save folder), so maps no longer overwrite each other's saves and ports, whose
   save formats are incompatible, do not mix theirs. Untick the option in Settings to
@@ -336,28 +336,16 @@ the other downloaded ports. The result must match the list's SHA-256 before it t
 
 Without the window: `fps-bridge ports`, `fps-bridge ports get ironwail yquake2`, `fps-bridge ports update`.
 
-## Source ports and couch-doom launchers
+## More about Doom ports
 
-fps-bridge no longer uses DoomRunnerPlus. It keeps its own presets file,
-`<download folder>/launchers/doom-bridge.json` (DoomRunner's format, which couch-doom reads), plus one
-file per source port, `<download folder>/launchers/<port>.json`, in which the synced presets launch with
-that port. All of them are listed in the `[added_launchers]` section of couch-doom's `state/settings.ini`
-(other lines are kept, `settings.ini.bridge-bak` holds the previous version), so **Choose launcher** in
-couch-doom shows one row per port; couch-doom labels each "DoomRunner" and the file name under it says which
-port. They are rebuilt at every sync. Close couch-doom first; it rewrites its settings on exit.
-
-- **Source ports** screen (Settings): scan this device, add a program by path, choose its family, tick which
-  ports get their own couch-doom launcher (unticked ports' `.json` files are deleted; **Apply now** does it
-  immediately), and give it extra arguments, environment variables and a compatibility mode. Only
+- **Program list** (on Doom's page): scan this device, add a program by path, choose its family, and give it extra
+  arguments, environment variables and a compatibility mode. Only
   programs that exist and are executable are listed and used; scanning also drops entries that are gone
   and ignores data files (`.ini`, `.pk3`, ...) on file systems that mark everything executable.
 - **IWAD folder** setting: the folder with DOOM2.WAD and friends (empty: `<library>/iwads`).
 - **Launch settings** screen: launch prefix (for example `gamemoderun`), extra arguments and
   environment, resolution and display, frame-rate counter, pistol start, fast/respawning monsters,
-  cheats, and audio switches. Empty or unticked means "keep what is already there". couch-doom
-  ignores gamescope, fullscreen and vsync.
-- **One-time import** copies ports, IWAD folder and presets from a DoomRunnerPlus `options.json` (it must
-  store absolute paths). Your own presets stay in the file; fps-bridge only manages the presets it syncs.
+  cheats, and audio switches. Empty or unticked means "as set in the port itself".
 
 ## What a sync does
 
@@ -366,8 +354,7 @@ port. They are rebuilt at every sync. Close couch-doom first; it rewrites its se
 2. Fetches the release manifest and downloads every file in the server's load order into
    `<library>/releases/<releaseId>/`. Files resume, and are checked for size and SHA-256 before
    they appear under their final name.
-3. Uses the engine named in Settings (blank: a ZDoom-family port that looks like a Doom port, else the first ZDoom-family one) 
-4. Finds the IWAD the map needs by SHA-256 in the IWAD folder. When it is not there and the server
+3. Finds the IWAD the map needs by SHA-256 in the IWAD folder. When it is not there and the server
    stores it (its game page, games not marked as sold), it is downloaded into that folder (never over a
    file of the same name; then into `<library>/iwads/<game>`). A map that names no game gets `DOOM2.WAD`.
    A map for Heretic, Hexen, Strife or another game on Doom's engine is only installed with that game's IWAD, and
@@ -375,13 +362,9 @@ port. They are rebuilt at every sync. Close couch-doom first; it rewrites its se
    Deathkings of the Dark Citadel and Strife: Veteran Edition also bring the IWAD of Hexen or Strife, which they need.
    **Games** in Get maps lists the Doom-engine games the server has an IWAD of: a chosen one shows in Play and starts
    without a map. Unticking it takes it out of Play; its IWAD and saves stay.
-5. Replaces only the presets under its own separators in `doom-bridge.json` (one `--- <collection name> ---` group per synced collection; a package in several collections goes under the first one selected; a package picked on its own goes under the first collection holding it on the server, or `--- Other ---`)
-   (unknown keys elsewhere in the file are preserved; the three newest backups are kept as
-   `doom-bridge.json.bridge-*.bak`). A package that fails transiently keeps its previous preset.
-6. Writes title, author and description for each map into couch-doom's `descriptions.json`
-   (other entries in that file are left alone).
+4. Notes each map's IWAD and files in the state file. A package that fails transiently keeps what it had.
 
-Unticking a collection removes its presets on the next sync; downloaded files are removed only
+Unticking a collection takes its maps out of Play on the next sync; downloaded files are removed only
 if you tick "also delete downloaded files".
 
 A release already installed is not checked again by default: Doom files are re-hashed on every
@@ -393,28 +376,28 @@ checks unpacked Doom WADs by CRC as well as size. Slower, most of all with big Q
 
 ## Layout
 
-`internal/bmm` API client, `internal/fetch` verified downloads, `internal/runner` options.json
-editing, `internal/couchdoom` descriptions.json, `internal/syncer` the orchestration,
+`internal/bmm` API client, `internal/fetch` verified downloads, `internal/runner` the Doom ports and
+what a map needs, `internal/couchdoom` taking the bridge out of couch-doom, `internal/syncer` the orchestration,
 `internal/ui` the local page, `internal/quake` Quake port and base-folder detection and launch arguments,
 `internal/quakeinstall` safe zip unpacking into gamedirs. Tests use a fake server: `scripts/check.sh` runs them all (also before every build), including the device scenarios in `internal/scenario`.
 
 ## Playing with automatic saves sync
 
-In the window, **Open couch-doom** runs couch-doom and returns to FPS Bridge when you close it;
+In the window, **Play** runs the game and returns to FPS Bridge when you close it;
 the new window checks the saves again (and syncs them, if "Sync saves automatically" is ticked).
 
-Without the window, `fps-bridge play` syncs the saves, runs couch-doom, and syncs again after it
+Without the window, `fps-bridge play --game <game> --mod <map>` syncs the saves, runs the game, and syncs again after it
 closes. A failed sync never blocks the game. To start it from Steam, add `fps-bridge` as a
-non-Steam game with the launch option `play`, or use a script:
+non-Steam game with that as the launch option, or use a script:
 
 ```sh
 #!/bin/sh
-# doom-play.sh: change the path to where fps-bridge lives
-exec "$HOME/Applications/fps-bridge-x86_64.AppImage" play
+# play-sunlust.sh: change the path to where fps-bridge lives
+exec "$HOME/Applications/fps-bridge-x86_64.AppImage" play --game doom --mod sunlust
 ```
 
 Closing the game through Steam's "Exit game" stops the whole script, so the second sync does not
-run then; quit from couch-doom's menu instead.
+run then; quit from the game's menu instead.
 
 ## Interface size
 
@@ -436,12 +419,8 @@ resolution in Steam to "Native", otherwise Steam upscales a 1280x800 picture.
   and its Flatpak equivalents, the Flatpak data folders, and the Quakespasm and FTEQW Flatpak IDs are educated
   guesses.
 
-- Against a live server and couch-doom on a Deck. The preset format is tested against a real
-  DoomRunnerPlus 2.0.5 `options.json` from a Deck (`internal/runner/testdata`).
-- couch-doom's `state/` location for a packaged Linux build (set it in Settings).
-
 ### Safer, automatic saves sync
 
 - Saves are not synced while a configured source port is running (GUI and `fps-bridge saves`); close the game first.
-- Settings has "Sync saves automatically when FPS Bridge opens". Closing couch-doom brings the bridge back, which is when your latest saves go up.
+- Settings has "Sync saves automatically when FPS Bridge opens". Closing a game brings the bridge back, which is when your latest saves go up.
 - The main screen lists the devices on the server with their file counts and last upload time, to help choosing a device to pull from.

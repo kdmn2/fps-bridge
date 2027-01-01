@@ -14,38 +14,6 @@ import (
 	"time"
 )
 
-// Presets as the bridge wrote them, read back for starting a map without DoomRunner's format.
-
-// PresetFiles returns a preset's IWAD and its files in load order.
-func PresetFiles(preset map[string]any) (iwad string, files []string) {
-	var maps, mods []string
-	add := func(to *[]string, v any) {
-		switch v := v.(type) {
-		case string:
-			*to = append(*to, v)
-		case map[string]any:
-			if on, ok := v["checked"].(bool); (!ok || on) && str(v, "path") != "" {
-				*to = append(*to, str(v, "path"))
-			}
-		}
-	}
-	list, _ := preset["selected_mappacks"].([]any)
-	for _, v := range list {
-		add(&maps, v)
-	}
-	list, _ = preset["mods"].([]any)
-	for _, v := range list {
-		add(&mods, v)
-	}
-	if after, _ := preset["load_maps_after_mods"].(bool); after {
-		return str(preset, "selected_IWAD"), append(mods, maps...)
-	}
-	return str(preset, "selected_IWAD"), append(maps, mods...)
-}
-
-// PresetName is a preset's title.
-func PresetName(preset map[string]any) string { return str(preset, "name") }
-
 type seenFile struct {
 	size  int64
 	at    time.Time

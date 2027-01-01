@@ -25,7 +25,6 @@ import (
 
 	"fps-bridge/internal/bmm"
 	"fps-bridge/internal/config"
-	"fps-bridge/internal/couchdoom"
 	"fps-bridge/internal/ctl"
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/gamepad"
@@ -43,7 +42,7 @@ const (
 	screenGet
 	screenGames  // source ports: games, ports, their settings
 	screenServer // saves and server
-	screenPorts  // the Doom ports' launcher entries
+	screenPorts  // more about the Doom ports
 	screenLaunch
 	screenCrash // what a game that failed printed
 )
@@ -55,7 +54,7 @@ type field struct {
 	get    func(c ctlCfg) string
 }
 
-type ctlCfg struct{ ServerURL, Engine, DefaultIWAD, LibraryDir, OptionsPath, CouchDoomStateDir, CouchDoomPath, IWADDir, SavesDir, DeviceID, UIPercent string }
+type ctlCfg struct{ ServerURL, Engine, DefaultIWAD, LibraryDir, IWADDir, SavesDir, DeviceID, UIPercent string }
 
 type ui struct {
 	c     *ctl.Controller
@@ -93,6 +92,8 @@ type ui struct {
 	dropAsked bool
 	edits     int             // changes stored
 	browsing  *browser        // choosing a folder or a file, over everything else
+	choosing  *portPicker     // choosing the port of one map, over everything else
+	playRows  []int           // the row of each control in the Play list, as last drawn: the hints come before it
 	gyroHere  bool            // this device can lend its gyro to a port
 	baseSeen  map[string]bool // folders that hold their game
 
@@ -182,16 +183,15 @@ type ui struct {
 	tokenSet bool
 
 	// settings sub-screens
-	portsNav, launchNav, importBtn, scanBtn, addBtn, screenDone widget.Clickable
-	allPorts, noPorts, applyPorts                               widget.Clickable
-	portRows                                                    []*portUI
-	portList, launchList                                        widget.List
-	portStatus                                                  string
-	addPath                                                     widget.Editor
-	lPrefix, lArgs, lEnv, lResX, lResY, lMonitor                widget.Editor
-	lBools                                                      [9]widget.Bool
-	setStatus                                                   string
-	noMusic                                                     bool // a base game's music on the server was declined
+	portsNav, launchNav, scanBtn, addBtn, screenDone widget.Clickable
+	portRows                                         []*portUI
+	portList, launchList                             widget.List
+	portStatus                                       string
+	addPath                                          widget.Editor
+	lPrefix, lArgs, lEnv, lResX, lResY, lMonitor     widget.Editor
+	lBools                                           [9]widget.Bool
+	setStatus                                        string
+	noMusic                                          bool // a base game's music on the server was declined
 }
 
 // newUI is the window's state with what is stored read in, before there is a window.
@@ -225,12 +225,9 @@ func newUI(c *ctl.Controller) *ui {
 		u.fields = append(u.fields, f)
 	}
 	mk("Server URL", "http://192.168.1.10:8080", func(c ctlCfg) string { return c.ServerURL })
-	mk("Engine for new presets (blank = automatic)", "uzdoom", func(c ctlCfg) string { return c.Engine })
+	mk("Port that starts Doom maps (blank = automatic)", "uzdoom", func(c ctlCfg) string { return c.Engine })
 	mk("IWAD when a map names none (blank = DOOM2.WAD)", "DOOM2.WAD", func(c ctlCfg) string { return c.DefaultIWAD })
 	mk("Download folder", "", func(c ctlCfg) string { return c.LibraryDir })
-	mk("DoomRunnerPlus options.json (only used by the one-time import)", "", func(c ctlCfg) string { return c.OptionsPath })
-	mk("couch-doom state folder (found automatically)", "", func(c ctlCfg) string { return c.CouchDoomStateDir })
-	mk("couch-doom program (found automatically)", "", func(c ctlCfg) string { return c.CouchDoomPath })
 	mk("IWAD folder (the folder with DOOM2.WAD and friends)", "/home/deck/Documents/doom/iwad", func(c ctlCfg) string { return c.IWADDir })
 	mk("Saves folder (empty: <download folder>/saves; may use ~, <package> and <port>)", "~/Documents/games/doom/saves/<package>/<port>", func(c ctlCfg) string { return c.SavesDir })
 	mk("This device's name on the server (letters, digits, hyphens)", "steamdeck", func(c ctlCfg) string { return c.DeviceID })
@@ -250,8 +247,11 @@ func newUI(c *ctl.Controller) *ui {
 }
 
 // Run opens the window and blocks until it is closed.
-func Run(c *ctl.Controller) {
+func Run(c *ctl.Controller, note string) {
 	u := newUI(c)
+	if u.msg == "" {
+		u.msg = note
+	}
 	go func() {
 		u.w.Option(app.Title("FPS Bridge"), app.Size(unit.Dp(1280), unit.Dp(800)))
 		c.OnChange = func() { u.w.Invalidate() }
@@ -470,7 +470,7 @@ func (u *ui) dp(v float32) unit.Dp { return unit.Dp(v * u.scale) }
 
 func (u *ui) loadSettings() {
 	cfg := u.c.Config()
-	cc := ctlCfg{cfg.ServerURL, cfg.Engine, cfg.DefaultIWAD, cfg.LibraryDir, cfg.OptionsPath, cfg.CouchDoomStateDir, cfg.CouchDoomPath, cfg.IWADDir, cfg.SavesDir, cfg.DeviceID, ""}
+	cc := ctlCfg{cfg.ServerURL, cfg.Engine, cfg.DefaultIWAD, cfg.LibraryDir, cfg.IWADDir, cfg.SavesDir, cfg.DeviceID, ""}
 	if cfg.UIPercent > 0 {
 		cc.UIPercent = strconv.Itoa(cfg.UIPercent)
 	}
@@ -496,7 +496,7 @@ func (u *ui) saveSettings() error {
 	tok := strings.TrimSpace(u.token.Text())
 	stok := strings.TrimSpace(u.savesTok.Text())
 	percent := 0
-	if v := strings.TrimSuffix(vals[10], "%"); v != "" {
+	if v := strings.TrimSuffix(vals[7], "%"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 50 || n > 200 {
 			return fmt.Errorf("interface size must be a number from 50 to 200, or empty")
@@ -505,8 +505,8 @@ func (u *ui) saveSettings() error {
 	}
 	err := u.c.Update(func(c *config.Config) {
 		c.UIPercent = percent
-		c.ServerURL, c.Engine, c.DefaultIWAD, c.LibraryDir, c.OptionsPath, c.CouchDoomStateDir, c.CouchDoomPath, c.IWADDir, c.SavesDir = vals[0], vals[1], vals[2], vals[3], vals[4], vals[5], vals[6], vals[7], vals[8]
-		c.DeviceID = vals[9]
+		c.ServerURL, c.Engine, c.DefaultIWAD, c.LibraryDir, c.IWADDir, c.SavesDir = vals[0], vals[1], vals[2], vals[3], vals[4], vals[5]
+		c.DeviceID = vals[6]
 		if stok != "" {
 			c.SavesToken = stok
 		}
@@ -533,27 +533,6 @@ func (u *ui) saveSettings() error {
 	u.savesTok.SetText("")
 	u.savesSet = u.c.Config().SavesToken != ""
 	return nil
-}
-
-// updateLauncherEntries writes one couch-doom launcher entry per source port right now.
-func (u *ui) updateLauncherEntries() {
-	// Save first so the checkbox and folders typed above are what gets used.
-	if err := u.saveSettings(); err != nil {
-		u.setStatus = "Could not save: " + err.Error()
-		return
-	}
-	r, err := u.c.UpdateLauncherEntries()
-	switch {
-	case err != nil:
-		u.setStatus = "Could not create launcher entries: " + err.Error()
-	case r.Note != "":
-		u.setStatus = r.Note
-	default:
-		u.setStatus = "couch-doom launchers: " + strings.Join(r.Written, ", ") + ". Use Choose launcher in couch-doom."
-		if len(r.Skipped) > 0 {
-			u.setStatus += " Left out: " + strings.Join(r.Skipped, "; ")
-		}
-	}
 }
 
 // findPorts scans this device for source ports; ports that are gone or not executable are dropped.
@@ -631,6 +610,8 @@ func (u *ui) draw(gtx layout.Context, size image.Point, pxPerDp float32) {
 	switch {
 	case u.browsing != nil:
 		u.browseView(gtx)
+	case u.choosing != nil:
+		u.pickerView(gtx)
 	case u.screen <= screenServer:
 		u.shell(gtx)
 	default:
@@ -726,7 +707,7 @@ func (u *ui) handle(gtx layout.Context) {
 
 // glance is what a press handled while the window is drawn can change elsewhere in it.
 func (u *ui) glance() string {
-	return fmt.Sprint(u.screen, u.filter, u.section, u.portLabel, u.tab, u.binding != nil, u.changed != nil, u.edits, u.dropAsked, u.setStatus, u.msg, u.notice, len(u.getting), u.browsing != nil)
+	return fmt.Sprint(u.screen, u.filter, u.section, u.portLabel, u.tab, u.binding != nil, u.changed != nil, u.edits, u.dropAsked, u.setStatus, u.msg, u.notice, len(u.getting), u.browsing != nil, u.choosing != nil)
 }
 
 // button is a button that the controller reaches in layout order (screens without zones).
@@ -859,46 +840,13 @@ func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 // replaceProcess is fsutil.Replace; the tests must stay themselves.
 var replaceProcess = fsutil.Replace
 
-// openProgram runs couch-doom and comes back to FPS Bridge when it closes. This process is
-// replaced by a shell that waits for couch-doom and then starts the bridge again, so Game Mode
-// (which tracks this process) stays with it, and the new window checks the saves afresh.
-func openProgram(path string) error {
-	path, err := couchdoom.Program(path)
-	if err != nil {
-		return err
-	}
-	self := os.Getenv("APPIMAGE") // inside an AppImage the executable's own path does not last
-	if self == "" {
-		if self, err = os.Executable(); err != nil {
-			return err
-		}
-	}
-	self, err = filepath.Abs(self)
-	if err != nil {
-		return err
-	}
-	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a program", path)
-	}
-	wd, _ := os.Getwd()
-	if err := os.Chdir(filepath.Dir(path)); err != nil {
-		return err
-	}
-	const script = `"$1"; cd "$2"; shift 2; exec "$@"`
-	args := append([]string{"sh", "-c", script, "sh", path, wd, self}, os.Args[1:]...)
-	if err := replaceProcess("/bin/sh", args, os.Environ()); err != nil {
-		_ = os.Chdir(wd)
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	return nil
-}
-
 // shQuote quotes s for sh.
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // handOver replaces this process with a shell that runs this program with args (with the same
 // flags this window was started with, so the same config is used), waits for it, and then starts
-// the window again, like openProgram does for couch-doom.
+// the window again. Game Mode, which tracks this process, stays with it, and the new window checks
+// the saves afresh.
 func handOver(args []string) error {
 	self := os.Getenv("APPIMAGE")
 	if self == "" {

@@ -1,5 +1,5 @@
-// Command fps-bridge syncs chosen Boomer Map Manager collections onto this machine and
-// registers them as DoomRunnerPlus presets, which couch-doom then lists.
+// Command fps-bridge syncs chosen Boomer Map Manager collections onto this machine and plays them
+// with the source ports found here.
 package main
 
 import (
@@ -13,13 +13,11 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"fps-bridge/internal/bmm"
 	"fps-bridge/internal/config"
-	"fps-bridge/internal/couchdoom"
 	"fps-bridge/internal/ctl"
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/gui"
@@ -43,7 +41,7 @@ func main() {
 	mod := flag.String("mod", "", "with play: the map or mod to start (package id, title or gamedir)")
 	portID := flag.String("port", "", "with play: the port to use (name, Flatpak id or program)")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: fps-bridge [flags] [web|sync|saves|play|ports]\n\n  (no command)  open the window (use this in Game Mode)\n  web           serve the same screen as a local web page for a desktop browser\n  sync          headless: sync the collections chosen last time\n  saves         headless: sync saved games with the server and back up settings files\n  saves pull <device>   copy another device's saves here\n  saves settings [<device>]   copy another device's settings files here; without a\n                name bring this device's own back from its backup\n  play --mod <package id|title> [--port <port>]\n                sync saves, run a Doom port on the map, sync saves again;\n                without --mod: the same with couch-doom\n  --game quake sync         sync the Quake collections chosen last time\n  --game quake saves        sync only Quake saves (plain saves syncs both games)\n  --game quake play [--mod <gamedir|package id>] [--port <port>]\n                            sync Quake saves, run the port on the mod (without --mod:\n                            couch-quake if found, else the port), sync saves again\n  --game quake2|halflife sync|saves|play   the same for Quake II and Half-Life\n                            (Half-Life through Steam or Xash3D FWGS)\n  --game build sync|saves|play [--mod <package>] [--map <map>] [--port <port>]\n                            Duke Nukem 3D, Blood, Shadow Warrior, Redneck Rampage...\n                            (the best port for the package's game: EDuke32, Raze, NBlood...)\n  ports                    list the source ports that can be downloaded\n  ports get <name>...      download them, or bring them up to date\n  ports update             bring every downloaded port up to date\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: fps-bridge [flags] [web|sync|saves|play|ports]\n\n  (no command)  open the window (use this in Game Mode)\n  web           serve the same screen as a local web page for a desktop browser\n  sync          headless: sync the collections chosen last time\n  saves         headless: sync saved games with the server and back up settings files\n  saves pull <device>   copy another device's saves here\n  saves settings [<device>]   copy another device's settings files here; without a\n                name bring this device's own back from its backup\n  play --mod <package id|title> [--port <port>]\n                sync saves, run a Doom port on the map, sync saves again\n  --game quake sync         sync the Quake collections chosen last time\n  --game quake saves        sync only Quake saves (plain saves syncs both games)\n  --game quake play [--mod <gamedir|package id>] [--port <port>]\n                            sync Quake saves, run the port on the mod (without --mod:\n                            Quake itself), sync saves again\n  --game quake2|halflife sync|saves|play   the same for Quake II and Half-Life\n                            (Half-Life through Steam or Xash3D FWGS)\n  --game build sync|saves|play [--mod <package>] [--map <map>] [--port <port>]\n                            Duke Nukem 3D, Blood, Shadow Warrior, Redneck Rampage...\n                            (the best port for the package's game: EDuke32, Raze, NBlood...)\n  ports                    list the source ports that can be downloaded\n  ports get <name>...      download them, or bring them up to date\n  ports update             bring every downloaded port up to date\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -74,6 +72,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
+	note, err := ctl.Upgrade(cfg, *cfgPath)
+	if err != nil {
+		note = "Not all of the change to this version went through; it is tried again at the next start: " + err.Error()
+	}
+	if note != "" {
+		fmt.Fprintln(os.Stderr, note)
+	}
 	if flag.Arg(0) == "sync" && flag.NArg() == 1 {
 		os.Exit(headless(cfg, *cfgPath, *game))
 	}
@@ -102,13 +107,14 @@ func main() {
 		if m == "" {
 			m = flag.Arg(1)
 		}
-		if m != "" {
-			os.Exit(playDoom(cfg, m, *portID))
+		if m == "" {
+			fmt.Fprintln(os.Stderr, "say which map: fps-bridge play --mod <package id or title>")
+			os.Exit(2)
 		}
-		os.Exit(play(cfg))
+		os.Exit(playDoom(cfg, m, *portID))
 	}
 	if flag.NArg() == 0 {
-		gui.Run(ctl.New(*cfgPath, cfg))
+		gui.Run(ctl.New(*cfgPath, cfg), note)
 		return
 	}
 	if flag.Arg(0) != "web" || flag.NArg() > 1 {
@@ -157,9 +163,6 @@ func headless(cfg *config.Config, cfgPath, game string) int {
 	res, err := sync(ctx, syncer.Deps{
 		Cfg: cfg, Client: bmm.New(cfg.ServerURL, cfg.Token), State: st,
 		Log: func(m string) { fmt.Println(m) },
-		LocateCouchDoom: func() (string, string) {
-			return couchdoom.Locate(fsutil.Home(), filepath.SplitList(os.Getenv("PATH")))
-		},
 	}, selected)
 	if res != nil && (res.BaseDir != "" || len(res.DataDirs) > 0) {
 		if res.BaseDir != "" {
@@ -247,8 +250,8 @@ func headlessSaves(cfg *config.Config, sub, device, game string) int {
 	return 0
 }
 
-// playQuake syncs a gamedir game's saves, runs the port on an installed mod (or couch-quake, or
-// the plain game), waits for it, and syncs saves again. It needs no server for the launch itself.
+// playQuake syncs a gamedir game's saves, runs the port on an installed mod (or the
+// plain game), waits for it, and syncs saves again. It needs no server for the launch itself.
 func playQuake(cfg *config.Config, game, mod, portID string) int {
 	st, err := state.Load(config.DataDir())
 	if err != nil {
@@ -256,7 +259,7 @@ func playQuake(cfg *config.Config, game, mod, portID string) int {
 		return 1
 	}
 	rec := ctl.PlayOf(st, game, mod)
-	cmd, name, err := ctl.GamePlayCommand(*cfg, st, game, mod, portID, fsutil.Home(), filepath.SplitList(os.Getenv("PATH")))
+	cmd, name, err := ctl.GamePlayCommand(*cfg, st, game, mod, portID)
 	if err == nil {
 		err = ctl.PrepareGamePlay(*cfg, st, game, mod, portID)
 	}
@@ -272,18 +275,16 @@ func playQuake(cfg *config.Config, game, mod, portID string) int {
 			fmt.Fprintln(os.Stderr, "settings changed in the game:", err)
 		}
 	}()
-	return runBetweenSaves(cfg, rec, func() (*exec.Cmd, error) {
+	return runBetweenSaves(cfg, st, rec, mod, portID, func() (*exec.Cmd, error) {
 		// The sync before the start may have brought settings from another device.
 		if err := ctl.PrepareGamePlay(*cfg, st, game, mod, portID); err != nil {
 			return nil, err
 		}
-		c, name, err := ctl.GamePlayCommand(*cfg, st, game, mod, portID, fsutil.Home(), filepath.SplitList(os.Getenv("PATH")))
-		if name != "couch-quake" {
-			watch = ctl.WatchSettings(*cfg, st, game, mod, portID)
-			wantGyro = ctl.WantsGyro(*cfg, st, game, mod, portID)
-		}
+		c, _, err := ctl.GamePlayCommand(*cfg, st, game, mod, portID)
+		watch = ctl.WatchSettings(*cfg, st, game, mod, portID)
+		wantGyro = ctl.WantsGyro(*cfg, st, game, mod, portID)
 		return c, err
-	}, game, &wantGyro)
+	}, &wantGyro)
 }
 
 // playBuild syncs Build saves, runs the best port on a downloaded package, waits, and syncs again.
@@ -310,7 +311,7 @@ func playBuild(cfg *config.Config, mod, portID, mapName string) int {
 		return headlessSaves(cfg, "", "", config.GameBuild)
 	}
 	defer report(cfg)
-	return ctl.RunBetweenSavesWith(name, ctl.Recorded(*cfg, rec, func() (*exec.Cmd, error) { return cmd, nil }, nil), syncSaves, swap, os.Stderr)
+	return ctl.RunBetweenSavesWith(name, ctl.RememberPort(*cfg, st, rec.Game, mod, portID, ctl.Recorded(*cfg, rec, func() (*exec.Cmd, error) { return cmd, nil }, nil)), syncSaves, swap, os.Stderr)
 }
 
 // playDoom syncs Doom saves, runs a port on a downloaded map, waits for it, and syncs saves again.
@@ -334,33 +335,20 @@ func playDoom(cfg *config.Config, mod, portID string) int {
 	}
 	fmt.Println("Starting", strings.Join(cmd.Args, " "))
 	wantGyro := ctl.WantsGyro(*cfg, st, config.GameDoom, mod, portID)
-	return runBetweenSaves(cfg, rec, command, config.GameDoom, &wantGyro)
+	return runBetweenSaves(cfg, st, rec, mod, portID, command, &wantGyro)
 }
 
-// play runs couch-doom between two saves syncs. A failed sync (offline, say) never keeps the
-// player from playing; the exit code then reports it.
-func play(cfg *config.Config) int {
-	exe, err := couchdoom.Program(cfg.CouchDoomPath)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "couch-doom:", err)
-		return 1
-	}
-	cmd := exec.Command(exe)
-	cmd.Dir = filepath.Dir(exe)
-	return runBetweenSaves(cfg, playlog.Play{Game: config.GameDoom, Title: ctl.CouchDoom, Port: ctl.CouchDoom}, func() (*exec.Cmd, error) { return cmd, nil }, "", nil)
-}
-
-// runBetweenSaves syncs saves (of game; "" = both), runs cmd, and syncs saves again.
-func runBetweenSaves(cfg *config.Config, rec playlog.Play, cmd func() (*exec.Cmd, error), game string, wantGyro *bool) int {
+// runBetweenSaves syncs the game's saves, runs cmd, and syncs them again.
+func runBetweenSaves(cfg *config.Config, st *state.State, rec playlog.Play, mod, portID string, cmd func() (*exec.Cmd, error), wantGyro *bool) int {
 	syncSaves := func() int {
 		if cfg.ServerURL == "" || cfg.SavesToken == "" {
 			fmt.Println("Saves sync is not set up; skipped")
 			return 0
 		}
-		return headlessSaves(cfg, "", "", game)
+		return headlessSaves(cfg, "", "", rec.Game)
 	}
 	defer report(cfg)
-	return ctl.RunBetweenSavesWith(rec.Port, ctl.Recorded(*cfg, rec, cmd, wantGyro), syncSaves, nil, os.Stderr)
+	return ctl.RunBetweenSavesWith(rec.Port, ctl.RememberPort(*cfg, st, rec.Game, mod, portID, ctl.Recorded(*cfg, rec, cmd, wantGyro)), syncSaves, nil, os.Stderr)
 }
 
 // report tells the server how the last games went. It is sent again after the next game, or when

@@ -108,23 +108,6 @@ func TestLaunchArgs(t *testing.T) {
 	}
 }
 
-func TestLocateCouchQuake(t *testing.T) {
-	home := t.TempDir()
-	touch(t, filepath.Join(home, "Apps", "couch-quake.png"), "x", 0o755)
-	if got := LocateCouchQuake(home, nil); got != "" {
-		t.Fatalf("found %s", got)
-	}
-	touch(t, filepath.Join(home, "Games", "CouchQuake", "CouchQuake"), "x", 0o755)
-	if got := LocateCouchQuake(home, nil); filepath.Base(got) != "CouchQuake" {
-		t.Fatalf("got %q", got)
-	}
-	bin := filepath.Join(t.TempDir(), "bin")
-	touch(t, filepath.Join(bin, "couch-quake"), "x", 0o755)
-	if got := LocateCouchQuake(t.TempDir(), []string{bin}); got != filepath.Join(bin, "couch-quake") {
-		t.Fatalf("got %q", got)
-	}
-}
-
 func TestPortMatches(t *testing.T) {
 	p := Port{Name: "Ironwail", Flatpak: IronwailFlatpak}
 	for _, id := range []string{"ironwail", "Ironwail (Flatpak)", IronwailFlatpak} {

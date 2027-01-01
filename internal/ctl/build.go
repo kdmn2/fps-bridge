@@ -94,15 +94,17 @@ func BuildPort(cfg config.Config, g *build.Game, portID string) (*quake.Port, er
 	return nil, fmt.Errorf("no port for %s found; install one of %s and scan in Settings (Build mode)", g.Title, strings.Join(g.Ports, ", "))
 }
 
-// buildModPort is the port a package starts with: the one asked for, else the one the server names
-// for it when this device has it and it runs the game, else BuildPort's choice.
-func buildModPort(cfg config.Config, g *build.Game, m BuildMod, portID string) (*quake.Port, error) {
+// buildModPort is the port a package starts with: the one asked for, else the one settled for it that
+// runs the game, else BuildPort's choice. note is for the player.
+func buildModPort(cfg config.Config, st *state.State, g *build.Game, m BuildMod, portID string) (p *quake.Port, note string, err error) {
 	if portID == "" {
-		if p := cfg.PortByKey(config.GameBuild, m.Port); p != nil && g.Runs(p.Name) {
-			return p, nil
+		runs := func(p *quake.Port) bool { return g.Runs(p.Name) }
+		if p, _, note = settledPort(cfg, st, config.GameBuild, m.PackageID, m.Port, runs); p != nil {
+			return p, note, nil
 		}
 	}
-	return BuildPort(cfg, g, portID)
+	p, err = BuildPort(cfg, g, portID)
+	return p, note, err
 }
 
 // BuildPlayCommand builds what "play --game build" runs: the best port for the package's base
@@ -122,7 +124,7 @@ func BuildPlayCommand(cfg config.Config, st *state.State, mod, portID, mapName, 
 	if len(dirs) == 0 {
 		return nil, "", fmt.Errorf("%s needs %s, but no %s was found; set its folder in Settings (Build mode)", m.Title, g.Title, g.File)
 	}
-	p, err := buildModPort(cfg, g, m, portID)
+	p, _, err := buildModPort(cfg, st, g, m, portID)
 	if err != nil {
 		return nil, "", err
 	}

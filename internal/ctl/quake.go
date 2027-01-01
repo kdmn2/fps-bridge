@@ -15,7 +15,6 @@ import (
 	"fps-bridge/internal/gyro"
 	"fps-bridge/internal/portset"
 	"fps-bridge/internal/quake"
-	"fps-bridge/internal/runner"
 	"fps-bridge/internal/savesync"
 	"fps-bridge/internal/state"
 )
@@ -85,72 +84,40 @@ func FindGameMod(st *state.State, game, basedir, name string) (QuakeMod, error) 
 	return QuakeMod{}, fmt.Errorf("no installed %s mod named %q", config.GameTitle(game), name)
 }
 
-// QuakeLaunch is the launch of one mod with the configured port and arguments.
-func QuakeLaunch(cfg config.Config, m QuakeMod) (*quake.Port, quake.Launch, error) {
-	p, err := cfg.QuakePortByID("")
-	if err != nil {
-		return nil, quake.Launch{}, err
-	}
-	return p, quake.Launch{BaseDir: m.BaseDir, Gamedir: m.Gamedir, BaseGame: m.BaseGame, StartMap: m.StartMap, Extra: cfg.Quake.Args}, nil
-}
-
-// QuakePlayCommand builds what "play --game quake" runs, from the state alone (no server):
-//   - with mod (package id, gamedir or title): the port (portID, or the default one) on that
-//     mod: -basedir, -game, the mission pack switch, the extra arguments and +map;
-//   - without mod and without portID: couch-quake when it is found below home or in pathDirs;
-//   - otherwise: the port with -basedir only, i.e. plain Quake.
-//
-// It returns the command and a name for messages.
-func QuakePlayCommand(cfg config.Config, st *state.State, mod, portID, home string, pathDirs []string) (*exec.Cmd, string, error) {
-	return GamePlayCommand(cfg, st, config.GameQuake, mod, portID, home, pathDirs)
-}
-
-// modPort is the port a mod starts with: the one asked for, else the one the server names for the
-// package (a port key) when this device has it, else the game's default.
-func modPort(cfg config.Config, game, wants, portID string) (*quake.Port, error) {
+// modPort is the port a mod starts with: the one asked for, else the one settled for it, else the
+// game's default. note is for the player.
+func modPort(cfg config.Config, st *state.State, game, id, wants, portID string) (p *quake.Port, note string, err error) {
 	if portID == "" {
-		if p := cfg.PortByKey(game, wants); p != nil {
-			return p, nil
+		if p, _, note = settledPort(cfg, st, game, id, wants, anyPort); p != nil {
+			return p, note, nil
 		}
 	}
-	return cfg.PortByID(game, portID)
+	p, err = cfg.PortByID(game, portID)
+	return p, note, err
 }
 
-// portNote says that a package asks for a port this device does not have, "" otherwise.
-func portNote(cfg config.Config, game, wants string) string {
-	if wants == "" || cfg.PortByKey(game, wants) != nil {
-		return ""
-	}
-	return "made for " + quake.PortName(game, wants) + ", which is not on this device"
-}
-
-// GamePlayCommand is QuakePlayCommand for any gamedir game; couch-quake is Quake's only.
-func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID, home string, pathDirs []string) (*exec.Cmd, string, error) {
+// GamePlayCommand builds what "play --game <game>" runs for a gamedir game, from the state alone (no
+// server): the port on the mod named mod (package id, gamedir or title) with its base folder, mission
+// pack, extra arguments and start map, or without mod the game itself. portID asks for a port by name.
+// It returns the command and the port's name.
+func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID string) (*exec.Cmd, string, error) {
 	gs := cfg.For(game)
 	spec := quake.SpecFor(game)
 	if spec == nil {
 		return nil, "", fmt.Errorf("%s is not a game installed into a mod folder", game)
 	}
 	l := quake.Launch{Spec: spec, BaseDir: gs.BaseDir, Extra: gs.Args}
-	wants := ""
 	if mod != "" {
 		m, err := FindGameMod(st, game, gs.BaseDir, mod)
 		if err != nil {
 			return nil, "", err
 		}
 		l = quake.Launch{Spec: spec, BaseDir: m.BaseDir, Gamedir: m.Gamedir, BaseGame: m.BaseGame, StartMap: m.startMap(), Extra: gs.Args}
-		wants = m.Port
-	} else if portID == "" && game == config.GameQuake {
-		if exe := quake.LocateCouchQuake(home, pathDirs); exe != "" {
-			cmd := exec.Command(exe)
-			cmd.Dir = filepath.Dir(exe)
-			return cmd, "couch-quake", nil
-		}
 	}
 	if l.BaseDir == "" {
 		return nil, "", fmt.Errorf("the %s base folder is not set (Settings, in %s mode)", spec.Title, spec.Title)
 	}
-	p, err := modPort(cfg, game, wants, portID)
+	_, p, _, err := portOf(cfg, st, game, mod, portID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -163,26 +130,9 @@ func GamePlayCommand(cfg config.Config, st *state.State, game, mod, portID, home
 	return cmd, p.Name, nil
 }
 
-// WantsGyro reports whether the port that GamePlayCommand starts is set to use the built-in gyro.
-// couch-quake starts its ports itself.
+// WantsGyro reports whether the port that starts is set to use the built-in gyro.
 func WantsGyro(cfg config.Config, st *state.State, game, mod, portID string) bool {
-	wants := ""
-	if game == config.GameDoom {
-		m, err := FindDoomMod(st, mod)
-		if err != nil {
-			return false
-		}
-		p, _, err := doomPort(cfg, m, portID)
-		return err == nil && p.Gyro && gyro.Supported(runner.Title(p.Name), "")
-	}
-	if mod != "" {
-		m, err := FindGameMod(st, game, cfg.For(game).BaseDir, mod)
-		if err != nil {
-			return false
-		}
-		wants = m.Port
-	}
-	p, err := modPort(cfg, game, wants, portID)
+	_, p, _, err := portOf(cfg, st, game, mod, portID)
 	return err == nil && p.Gyro && gyro.Supported(p.Name, p.Flatpak)
 }
 
@@ -223,7 +173,7 @@ func PrepareGamePlay(cfg config.Config, st *state.State, game, mod, portID strin
 	if err != nil {
 		return err
 	}
-	p, err := modPort(cfg, game, m.Port, portID)
+	_, p, _, err := portOf(cfg, st, game, mod, portID)
 	if err != nil {
 		return err
 	}
@@ -281,7 +231,7 @@ func RunBetweenSavesWith(name string, run func() error, syncSaves func() int, sw
 	return 0
 }
 
-// CheckQuakePlay reports why "play --game quake" with mod ("" = couch-quake or plain Quake) could
+// CheckQuakePlay reports why "play --game quake" with mod ("" = plain Quake) could
 // not start, without starting anything; label names what would start.
 func (c *Controller) CheckQuakePlay(mod string) (label string, err error) {
 	return c.CheckGamePlay(config.GameQuake, mod)
@@ -293,7 +243,7 @@ func (c *Controller) CheckGamePlay(game, mod string) (label string, err error) {
 	if err != nil {
 		return "", err
 	}
-	_, label, err = GamePlayCommand(c.Config(), st, game, mod, "", fsutil.Home(), filepath.SplitList(os.Getenv("PATH")))
+	_, label, err = GamePlayCommand(c.Config(), st, game, mod, "")
 	return label, err
 }
 
@@ -413,17 +363,17 @@ func (c *Controller) GameBaseDirs(game string) []string {
 }
 
 // WatchSettings notes the settings a game starts with, so the window can ask afterwards what the
-// ones changed in its menu are for. Nil when there is nothing to compare (couch-quake).
+// ones changed in its menu are for. Nil when there is nothing to compare.
 func WatchSettings(cfg config.Config, st *state.State, game, mod, portID string) *portset.Watch {
-	gamedir, title, wants := "", config.GameTitle(game), ""
+	gamedir, title := "", config.GameTitle(game)
 	if mod != "" {
 		m, err := FindGameMod(st, game, cfg.For(game).BaseDir, mod)
 		if err != nil {
 			return nil
 		}
-		gamedir, title, wants = m.Gamedir, m.Title, m.Port
+		gamedir, title = m.Gamedir, m.Title
 	}
-	p, err := modPort(cfg, game, wants, portID)
+	_, p, _, err := portOf(cfg, st, game, mod, portID)
 	if err != nil {
 		return nil
 	}

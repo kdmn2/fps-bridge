@@ -10,21 +10,17 @@ import (
 	"slices"
 	"strings"
 
-	"fps-bridge/internal/couchdoom"
 	"fps-bridge/internal/fsutil"
 	"fps-bridge/internal/quake"
 )
 
 type Config struct {
-	ServerURL         string `json:"server_url"`          // e.g. http://192.168.1.10:8080
-	Token             string `json:"token"`               // read-only API bearer token
-	LibraryDir        string `json:"library_dir"`         // where downloaded files live
-	OptionsPath       string `json:"options_path"`        // DoomRunnerPlus options.json, only read by the one-time import
-	CouchDoomStateDir string `json:"couchdoom_state_dir"` // folder holding couch-doom's descriptions.json
-	CouchDoomPath     string `json:"couchdoom_path"`      // couch-doom program the Open button starts
-	SavesDir          string `json:"saves_dir"`           // where saves go; may use ~, <package> and <port>; empty = <library>/saves/<package>/<port>
-	SavesToken        string `json:"saves_token"`         // bearer token of the server's saves API; empty = save sync off
-	DeviceID          string `json:"device_id"`           // name of this device on the server (a-z, 0-9, -); empty = host name
+	ServerURL  string `json:"server_url"`  // e.g. http://192.168.1.10:8080
+	Token      string `json:"token"`       // read-only API bearer token
+	LibraryDir string `json:"library_dir"` // where downloaded files live
+	SavesDir   string `json:"saves_dir"`   // where saves go; may use ~, <package> and <port>; empty = <library>/saves/<package>/<port>
+	SavesToken string `json:"saves_token"` // bearer token of the server's saves API; empty = save sync off
+	DeviceID   string `json:"device_id"`   // name of this device on the server (a-z, 0-9, -); empty = host name
 	// SaveSpace is where saves sync: "" or "shared" = one space all devices share (the
 	// server device "shared"), "device" = this device's own space (DeviceID), as before.
 	SaveSpace     string `json:"save_space,omitempty"`
@@ -36,18 +32,22 @@ type Config struct {
 	UIPercent   int    `json:"ui_percent"`   // window size adjustment in %, 0 = automatic only
 	SharedSaves bool   `json:"shared_saves"` // true: all maps share the engine's save folder
 	IWADDir     string `json:"iwad_dir"`     // folder with the IWADs
-	Ports       []Port `json:"ports"`        // source ports (standalone mode and launcher settings)
+	Ports       []Port `json:"ports"`        // Doom's source ports
 	Launch      Launch `json:"launch"`
-	DefaultIWAD string `json:"default_iwad"`   // IWAD file name used when a map names none; empty = DOOM2.WAD
-	Engine      string `json:"engine"`         // engine name or id for new presets; empty = automatic
-	Listen      string `json:"listen"`         // local UI address
-	Section     string `json:"preset_section"` // separator title that owns bridge presets
-	Game        string `json:"game"`           // mode shown last: a game family, "doom" by default
-	Quake       Quake  `json:"quake"`          // Quake mode's own settings
+	DefaultIWAD string `json:"default_iwad"` // IWAD file name used when a map names none; empty = DOOM2.WAD
+	Engine      string `json:"engine"`       // port Doom maps start with (its name); empty = automatic
+	Listen      string `json:"listen"`       // local UI address
+	Game        string `json:"game"`         // mode shown last: a game family, "doom" by default
+	Quake       Quake  `json:"quake"`        // Quake mode's own settings
 	// Games holds the settings of the other games (quake2, halflife, build), by family id.
 	Games map[string]*Quake `json:"games,omitempty"`
 	// HiddenGames are games left out of the library (not owned, not wanted): not shown, not synced.
 	HiddenGames []string `json:"hidden_games,omitempty"`
+
+	// Where bridges up to v0.29 wrote for couch-doom, and the title over their presets: kept until
+	// that is taken out again (ctl.ForgetCouchDoom).
+	CouchDoomStateDir string `json:"couchdoom_state_dir,omitempty"`
+	Section           string `json:"preset_section,omitempty"`
 }
 
 // Shown reports whether game is in the library (see HiddenGames).
@@ -253,17 +253,16 @@ func (c Config) GamePort(game string) *quake.Port {
 type Port struct {
 	Name      string `json:"name"`
 	Path      string `json:"path"`
-	Family    string `json:"family"`         // DoomRunner family: ZDoom, PrBoom, MBF, ChocolateDoom, EDGE, KEX
+	Family    string `json:"family"`         // kind of port: ZDoom, PrBoom, MBF, ChocolateDoom, EDGE, KEX
 	ConfigDir string `json:"config_dir"`     // the port's own config/data folder, may be empty
-	Hidden    bool   `json:"hidden"`         // not offered as a launcher in couch-doom
-	Args      string `json:"args"`           // extra command line for presets launched with this port
+	Args      string `json:"args"`           // extra command line for this port
 	Env       string `json:"env"`            // KEY=VALUE pairs separated by spaces
-	Compat    string `json:"compat"`         // compatibility mode number; empty keeps the preset's own
+	Compat    string `json:"compat"`         // compatibility mode number; empty = the port's own
 	Gyro      bool   `json:"gyro,omitempty"` // see quake.Port.Gyro
 }
 
-// Launch holds launch settings applied to the launcher files fps-bridge writes. A zero or
-// empty value means "leave what is already there"; a ticked box forces the option on.
+// Launch holds settings for every start of a Doom port. A zero or empty value leaves it to the
+// port; a ticked box forces the option on.
 type Launch struct {
 	Prefix       string `json:"prefix"` // command put in front of the port, e.g. "gamemoderun"
 	Args         string `json:"args"`   // extra command line for every launch
@@ -291,11 +290,6 @@ func ParseEnv(text string) map[string]string {
 		}
 	}
 	return out
-}
-
-// StandalonePath is the presets file fps-bridge keeps itself.
-func (c Config) StandalonePath() string {
-	return filepath.Join(c.LibraryDir, "launchers", "doom-bridge.json")
 }
 
 // PortByName finds a configured port, ignoring case.
@@ -392,9 +386,6 @@ func (c *Config) ApplyDefaults() {
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1:8765"
 	}
-	if c.Section == "" {
-		c.Section = "FPS Bridge"
-	}
 	c.Game = ParseGame(c.Game)
 	c.moveVkQuake2()
 	for _, g := range []string{GameQuake, GameQuake2, GameHalfLife} {
@@ -410,33 +401,6 @@ func (c *Config) ApplyDefaults() {
 		}
 		if bd != gs.BaseDir {
 			c.Settings(g).BaseDir = bd
-		}
-	}
-	if c.OptionsPath == "" {
-		for _, p := range []string{
-			filepath.Join(home, ".local/share/DoomRunner/options.json"),
-			filepath.Join(home, ".var/app/io.github.Youda008.DoomRunner/data/DoomRunner/options.json"),
-			filepath.Join(home, ".var/app/io.github.Youda008.DoomRunner/.local/share/DoomRunner/options.json"),
-		} {
-			if fsutil.Exists(p) {
-				c.OptionsPath = p
-				break
-			}
-		}
-	}
-	// A state folder that is set (or found) says where couch-doom lives: its program sits beside it.
-	if c.CouchDoomStateDir != "" && (c.CouchDoomPath == "" || !fsutil.Exists(c.CouchDoomPath)) {
-		if exe := couchdoom.LocateNear(c.CouchDoomStateDir); exe != "" {
-			c.CouchDoomPath = exe
-		}
-	}
-	if c.CouchDoomStateDir == "" || c.CouchDoomPath == "" || !fsutil.Exists(c.CouchDoomPath) {
-		exe, state := couchdoom.Locate(home, filepath.SplitList(os.Getenv("PATH")))
-		if c.CouchDoomPath == "" || !fsutil.Exists(c.CouchDoomPath) {
-			c.CouchDoomPath = exe
-		}
-		if c.CouchDoomStateDir == "" {
-			c.CouchDoomStateDir = state
 		}
 	}
 }

@@ -36,7 +36,6 @@ import (
 	"fps-bridge/internal/portget"
 	"fps-bridge/internal/portset"
 	"fps-bridge/internal/quake"
-	"fps-bridge/internal/runner"
 	"fps-bridge/internal/state"
 	"fps-bridge/internal/syncer"
 )
@@ -79,7 +78,7 @@ func fuzzDevice(t *testing.T) (*ctl.Controller, []string) {
 			if i < 12 && fam == "doom" {
 				wad := mk(filepath.Join(home, "library", "releases", id, "map.wad"), "x")
 				st.Packages[id] = state.Package{Title: title, ReleaseID: "rel_" + id, Port: []string{"", "nugget-doom", "gone"}[i%3],
-					Preset: runner.NewPreset(title, "x", mk(filepath.Join(home, "doom", "DOOM2.WAD"), "x"), []string{wad}, nil, false)}
+					IWAD: mk(filepath.Join(home, "doom", "DOOM2.WAD"), "x"), Files: []string{wad}}
 			}
 			if i < 12 && f < 3 {
 				dir := filepath.Join(home, fam)
@@ -346,7 +345,7 @@ func TestRandomPresses(t *testing.T) {
 				}
 			}
 		}
-		if len(u.conflicts()) > 0 && rnd.Intn(20) == 0 {
+		if len(u.conflicts()) > 0 && rnd.Intn(8) == 0 {
 			note("to the saves")
 			u.open(screenServer)
 		}
@@ -371,6 +370,9 @@ func TestRandomPresses(t *testing.T) {
 		}
 		if u.binding != nil {
 			seen["choosing a key"]++
+		}
+		if u.choosing != nil {
+			seen["choosing a port"]++
 		}
 		if b := u.browsing; b != nil {
 			if seen["choosing a path"]++; b.dir != "" && !inTop(b.dir) {
@@ -409,6 +411,9 @@ func TestRandomPresses(t *testing.T) {
 	}
 	if frames >= 3000 && seen["choosing a path"] == 0 {
 		t.Error("never looked for a folder")
+	}
+	if frames >= 3000 && seen["choosing a port"] == 0 {
+		t.Error("never chose the port of a map")
 	}
 	if frames >= 3000 && seen["questions"] == 0 {
 		t.Error("no sync ever asked anything")

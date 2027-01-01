@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/binary"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,22 +65,5 @@ func TestNeedsZDoom(t *testing.T) {
 		if got := NeedsZDoom([]string{f}, ""); got != c.want {
 			t.Errorf("%s: %v", name, got)
 		}
-	}
-}
-
-func TestPresetFilesKeepTheLoadOrder(t *testing.T) {
-	p := NewPreset("n", "e", "i", []string{"m1", "m2"}, []string{"x"}, true)
-	for range 2 { // as made, and as read back from the state
-		iwad, files := PresetFiles(p)
-		if iwad != "i" || strings.Join(files, " ") != "x m1 m2" {
-			t.Errorf("%s %v", iwad, files)
-		}
-		b, _ := json.Marshal(p)
-		p = nil
-		json.Unmarshal(b, &p)
-	}
-	p["load_maps_after_mods"] = false
-	if _, files := PresetFiles(p); strings.Join(files, " ") != "m1 m2 x" {
-		t.Errorf("%v", files)
 	}
 }

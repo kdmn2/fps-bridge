@@ -18,34 +18,22 @@ import (
 	"fps-bridge/internal/syncer"
 )
 
-// Doom maps are started by the bridge itself. What to load is read from the preset the sync made (it
-// also makes couch-doom's), so maps synced by an older bridge start as well.
-
-// CouchDoom is the port name of a play that couch-doom ran.
-const CouchDoom = "couch-doom"
-
 // DoomMod is one downloaded Doom package, or a game chosen to be played on its own, as Play lists it.
 type DoomMod struct {
 	PackageID string
 	Title     string
-	IWAD      string
-	Files     []string
 	state.Package
 }
 
 func doomMods(st *state.State) []DoomMod {
 	var out []DoomMod
 	for id, p := range st.Packages {
-		m := DoomMod{PackageID: id, Title: p.Title, Package: p}
-		if m.Title == "" {
-			m.Title = runner.PresetName(p.Preset)
-		}
-		if m.IWAD, m.Files = runner.PresetFiles(p.Preset); len(m.Files) > 0 {
-			out = append(out, m)
+		if len(p.Files) > 0 {
+			out = append(out, DoomMod{PackageID: id, Title: p.Title, Package: p})
 		}
 	}
 	for slug, g := range st.DoomGames { // played on their own
-		out = append(out, DoomMod{PackageID: syncer.GameChoice(slug), Title: g.Title, IWAD: g.IWAD, Package: state.Package{BaseIWAD: g.BaseIWAD}})
+		out = append(out, DoomMod{PackageID: syncer.GameChoice(slug), Title: g.Title, Package: state.Package{IWAD: g.IWAD, BaseIWAD: g.BaseIWAD}})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		a, b := strings.ToLower(out[i].Title), strings.ToLower(out[j].Title)
@@ -84,25 +72,27 @@ func (m DoomMod) missing() error {
 	return nil
 }
 
-// doomPort is the port a package starts with: the one asked for, else the one the server names for it
-// when this device has it, else the default one. That one makes way for a port that plays the map's
+func isZDoom(p *config.Port) bool { return strings.EqualFold(p.Family, "ZDoom") }
+
+// doomPort is the port a package starts with: the one asked for, else the one settled for it
+// (settledPort), else the default one. That one makes way for a port that plays the map's
 // game, and for one of ZDoom's family when the map needs it. note says what the player may want to
 // know about the choice.
-func doomPort(cfg config.Config, m DoomMod, portID string) (p *config.Port, note string, err error) {
+func doomPort(cfg config.Config, st *state.State, m DoomMod, portID string) (p *config.Port, note string, err error) {
 	game := runner.GameOfIWAD(m.IWAD)
-	named := false // the server's choice for the map
+	// asked: by the player, who may know better than the bridge; named: there is a reason for it.
+	asked, named := portID != "", true
 	var v *quake.Port
 	if portID != "" {
 		if v = cfg.PortByKey(config.GameDoom, config.Slug(portID)); v == nil {
 			v, err = cfg.PortByID(config.GameDoom, portID)
 		}
-	} else if v = cfg.PortByKey(config.GameDoom, m.Port); v == nil {
-		if m.Port != "" {
-			note = "made for " + runner.Title(m.Port) + ", which is not on this device"
-		}
+	} else if v, asked, note = settledPort(cfg, st, config.GameDoom, m.PackageID, m.Port, func(v *quake.Port) bool {
+		p := cfg.DoomPort(*v)
+		return p != nil && (game.Plays(p.Name, p.Family) || !game.OwnGame())
+	}); v == nil {
+		named = false
 		v, err = cfg.PortByID(config.GameDoom, "")
-	} else {
-		named = true
 	}
 	if err != nil {
 		return nil, note, err
@@ -111,14 +101,13 @@ func doomPort(cfg config.Config, m DoomMod, portID string) (p *config.Port, note
 		return nil, note, fmt.Errorf("%s is not set up", v.Name)
 	}
 	plays := game.Plays(p.Name, p.Family)
-	if portID != "" {
+	if asked {
 		if !plays && game.OwnGame() {
 			return nil, note, fmt.Errorf("%s does not play %s; %s", v.Name, game.Title, game.Players())
 		}
 		return p, note, nil
 	}
-	zdoom := func(p *config.Port) bool { return strings.EqualFold(p.Family, "ZDoom") }
-	needs := !named && !zdoom(p) && runner.NeedsZDoom(m.Files, game.Engine)
+	needs := !named && !isZDoom(p) && runner.NeedsZDoom(m.Files, game.Engine)
 	if plays && !needs {
 		return p, note, nil
 	}
@@ -126,7 +115,7 @@ func doomPort(cfg config.Config, m DoomMod, portID string) (p *config.Port, note
 	other := func(mustZDoom bool) *config.Port {
 		for _, o := range cfg.For(config.GameDoom).Ports {
 			z := cfg.DoomPort(o)
-			if z != nil && o.Problem() == "" && game.Plays(z.Name, z.Family) && (zdoom(z) || !mustZDoom) {
+			if z != nil && o.Problem() == "" && game.Plays(z.Name, z.Family) && (isZDoom(z) || !mustZDoom) {
 				return z
 			}
 		}
@@ -158,7 +147,7 @@ func DoomPlayCommand(cfg config.Config, st *state.State, mod, portID string) (*e
 	if err := m.missing(); err != nil {
 		return nil, "", fmt.Errorf("%s: %w", m.Title, err)
 	}
-	p, _, err := doomPort(cfg, m, portID)
+	p, _, err := doomPort(cfg, st, m, portID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -177,7 +166,7 @@ func PrepareDoomPlay(cfg config.Config, st *state.State, mod, portID string) err
 	if err != nil {
 		return err
 	}
-	p, _, err := doomPort(cfg, m, portID)
+	p, _, err := doomPort(cfg, st, m, portID)
 	if err != nil {
 		return err
 	}
@@ -197,20 +186,19 @@ func doomItems(cfg config.Config, st *state.State) []PlayItem {
 	var out []PlayItem
 	for _, m := range doomMods(st) {
 		it := PlayItem{Game: config.GameDoom, ID: m.PackageID, Title: m.Title, Sub: "Doom · " + filepath.Base(m.IWAD)}
-		p, note, err := doomPort(cfg, m, "")
+		p, note, err := doomPort(cfg, st, m, "")
 		if err == nil {
 			err = m.missing()
+		}
+		if p != nil {
+			it.Port = p.DoomView().Label()
 		}
 		if it.Note = note; err != nil {
 			it.Problem = err.Error()
 		} else {
 			it.Ready = true
-			it.Sub += " · " + p.DoomView().Label()
 		}
 		out = append(out, it)
-	}
-	if p := cfg.CouchDoomPath; p != "" && fsutil.Exists(p) {
-		out = append(out, PlayItem{Game: config.GameDoom, Title: CouchDoom, Sub: "Doom · every synced map, with its preset", Ready: true})
 	}
 	return out
 }

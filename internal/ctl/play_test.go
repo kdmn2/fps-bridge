@@ -43,7 +43,7 @@ func playSetup(t *testing.T) (config.Config, *state.State, string, string) {
 
 func runAndRead(t *testing.T, cfg config.Config, st *state.State, mod, port, home string) (string, string) {
 	t.Helper()
-	cmd, name, err := QuakePlayCommand(cfg, st, mod, port, home, nil)
+	cmd, name, err := GamePlayCommand(cfg, st, config.GameQuake, mod, port)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestQuakePlayCommand(t *testing.T) {
 	}{
 		{"mod by gamedir, default port", "ad", "", "Quakespasm", "-basedir " + base + " -game ad +skill 2 +map start"},
 		{"mod by package id, mission pack, chosen port", "pkg_soa", "ironwail", "Ironwail", "-basedir " + base + " -game soa -hipnotic +skill 2"},
-		{"no mod, no couch-quake: plain Quake", "", "", "Quakespasm", "-basedir " + base + " +skill 2"},
+		{"no mod: plain Quake", "", "", "Quakespasm", "-basedir " + base + " +skill 2"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -87,31 +87,20 @@ func TestQuakePlayCommand(t *testing.T) {
 		})
 	}
 
-	// couch-quake, when found, is what "play" without --mod runs.
-	couchLog := filepath.Join(dir, "couch.log")
-	fakeExe(t, filepath.Join(home, "Apps", "CouchQuake", "CouchQuake"), couchLog, 0)
-	if name, _ := runAndRead(t, cfg, st, "", "", home); name != "couch-quake" || readLog(t, couchLog) != "" {
-		t.Fatalf("name = %q", name)
-	}
-	// ...unless a port was asked for.
-	if name, _ := runAndRead(t, cfg, st, "", "Ironwail", home); name != "Ironwail" {
-		t.Fatalf("name = %q", name)
-	}
-
 	for _, bad := range []struct{ mod, port string }{{"nope", ""}, {"ad", "vkquake"}} {
-		if _, _, err := QuakePlayCommand(cfg, st, bad.mod, bad.port, home, nil); err == nil {
+		if _, _, err := GamePlayCommand(cfg, st, config.GameQuake, bad.mod, bad.port); err == nil {
 			t.Fatalf("accepted %+v", bad)
 		}
 	}
 }
 
 func TestRunBetweenSaves(t *testing.T) {
-	cfg, st, dir, log := playSetup(t)
+	cfg, st, _, log := playSetup(t)
 	var order []string
 	syncs := func(rc int) func() int {
 		return func() int { order = append(order, "sync"); return rc }
 	}
-	cmd, name, err := QuakePlayCommand(cfg, st, "ad", "", filepath.Join(dir, "home"), nil)
+	cmd, name, err := GamePlayCommand(cfg, st, config.GameQuake, "ad", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +115,7 @@ func TestRunBetweenSaves(t *testing.T) {
 	// A failing saves sync still lets the game run, but is reported.
 	order = nil
 	os.Remove(log)
-	cmd, name, _ = QuakePlayCommand(cfg, st, "ad", "", filepath.Join(dir, "home"), nil)
+	cmd, name, _ = GamePlayCommand(cfg, st, config.GameQuake, "ad", "")
 	if rc := RunBetweenSaves(name, cmd, syncs(1), &stderr); rc != 1 {
 		t.Fatal("failed sync not reported")
 	}
@@ -137,7 +126,7 @@ func TestRunBetweenSaves(t *testing.T) {
 	// A failing game: saves are still synced afterwards.
 	order = nil
 	fakeExe(t, cfg.Quake.Ports[0].Path, log, 3)
-	cmd, name, _ = QuakePlayCommand(cfg, st, "ad", "", filepath.Join(dir, "home"), nil)
+	cmd, name, _ = GamePlayCommand(cfg, st, config.GameQuake, "ad", "")
 	if rc := RunBetweenSaves(name, cmd, syncs(0), &stderr); rc != 1 || len(order) != 2 || !strings.Contains(stderr.String(), "Quakespasm") {
 		t.Fatalf("rc order=%v stderr=%q", order, stderr.String())
 	}

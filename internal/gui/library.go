@@ -241,17 +241,11 @@ func (u *ui) syncEnded() {
 	}
 }
 
-// playItem starts one Play entry: couch-doom in place of this window, anything else through
+// playItem starts one Play entry through
 // "fps-bridge play --game <game> [--mod <id>]" (saves synced before and after; see handOver).
 func (u *ui) playItem(p ctl.PlayItem) {
 	if !p.Ready {
 		u.msg = "Cannot start " + p.Title + ": " + p.Problem
-		return
-	}
-	if p.Game == config.GameDoom && p.ID == "" {
-		if err := openProgram(u.c.Config().CouchDoomPath); err != nil {
-			u.msg = "Could not start couch-doom: " + err.Error()
-		}
 		return
 	}
 	args := []string{"play", "--game", p.Game}

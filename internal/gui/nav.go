@@ -122,7 +122,7 @@ func (u *ui) focusable(gtx layout.Context, zone, index int, clk *widget.Clickabl
 		gtx.Execute(key.FocusCmd{Tag: tag})
 	}
 	focused := gtx.Focused(tag)
-	if focused {
+	if focused && !u.nav.pending { // else it is about to go elsewhere
 		u.nav.cur.zone, u.nav.cur.index, u.nav.has = zone, index, true
 	}
 	if !focused || !u.nav.visible {
@@ -384,7 +384,7 @@ func (u *ui) reveal(z, i int) {
 func (u *ui) press() {
 	n := &u.nav
 	n.visible = true
-	if u.c.Job().Running && (u.screen == screenPlay || u.screen == screenGet) {
+	if u.choosing == nil && u.c.Job().Running && (u.screen == screenPlay || u.screen == screenGet) {
 		switch n.cur.zone {
 		case zTop, zNeed, zFilter, zFooter, zAsk:
 		default:
@@ -446,7 +446,7 @@ func (u *ui) enterUp(z int) int {
 			}
 		}
 	}
-	if u.nav.zones[z].row {
+	if u.nav.zones[z].row || z == zHero { // at Continue, Play is above the port
 		return u.firstShown(z)
 	}
 	return u.lastShown(z)
@@ -527,6 +527,10 @@ func (u *ui) actions(gtx layout.Context) {
 func (u *ui) act(gtx layout.Context, a action) {
 	if u.browsing != nil {
 		u.browseAct(gtx, a)
+		return
+	}
+	if u.choosing != nil {
+		u.pickerAct(gtx, a)
 		return
 	}
 	top := -1 // which of the sections along the top is shown

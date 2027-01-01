@@ -17,12 +17,11 @@ import (
 )
 
 // Recorded starts what command returns and keeps what it prints, so the window can show why a game failed. Steam
-// goes on running behind its command, and couch-doom draws on the terminal it is started from:
-// their output is left alone.
+// goes on running behind its command: its output is left alone.
 //
 // wantGyro, read after command has run, asks for the built-in controls' gyro; nil = never.
 func Recorded(cfg config.Config, rec playlog.Play, command func() (*exec.Cmd, error), wantGyro *bool) func() error {
-	capture := rec.Port != quake.SteamHalfLife && rec.Port != CouchDoom
+	capture := rec.Port != quake.SteamHalfLife
 	return func() error {
 		l := playlog.Open(config.DataDir())
 		cmd, err := command()

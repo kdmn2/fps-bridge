@@ -6,20 +6,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
 	"fps-bridge/internal/bmm"
 	"fps-bridge/internal/config"
-	"fps-bridge/internal/couchdoom"
-	"fps-bridge/internal/fsutil"
-	"fps-bridge/internal/portlaunch"
+	"fps-bridge/internal/doomports"
 	"fps-bridge/internal/quake"
 	"fps-bridge/internal/runner"
 	"fps-bridge/internal/savesync"
-	"fps-bridge/internal/standalone"
 	"fps-bridge/internal/state"
 	"fps-bridge/internal/syncer"
 )
@@ -232,9 +228,6 @@ func (c *Controller) Start(selected []string, deleteFiles bool) error {
 		defer cancel()
 		deps := syncer.Deps{
 			Cfg: &cfg, Client: bmm.New(cfg.ServerURL, cfg.Token), State: st, DeleteFiles: deleteFiles,
-			LocateCouchDoom: func() (string, string) {
-				return couchdoom.Locate(fsutil.Home(), filepath.SplitList(os.Getenv("PATH")))
-			},
 			Log:      func(m string) { c.mutate(func(j *Job) { j.Log = append(j.Log, m) }) },
 			Progress: func(n int64) { c.mutate(func(j *Job) { j.Done += n }) },
 			Total:    func(n int64) { c.mutate(func(j *Job) { j.Total = n }) },
@@ -470,56 +463,17 @@ func savesSummary(r *savesync.Result) string {
 	return "Saves: nothing new, " + files(r.Local) + " here already on the server."
 }
 
-// UpdateLauncherEntries writes the per-source-port launcher files and lists them in couch-doom,
-// using the groups of the last sync. It returns the engine names written and any note.
-func (c *Controller) UpdateLauncherEntries() (portlaunch.Result, error) {
-	cfg := c.Config()
-	doc, err := standalone.Open(cfg)
-	if err != nil {
-		return portlaunch.Result{}, err
-	}
-	st, err := state.Load(config.DataDir())
-	if err != nil {
-		return portlaunch.Result{}, err
-	}
-	owned := append(append([]string{}, st.Groups...), cfg.Section)
-	// The base file is fps-bridge's own: bring its settings up to date too.
-	name := ""
-	if id, err := doc.PickEngine(cfg.Engine); err == nil {
-		for _, e := range doc.Engines() {
-			if e.ID == id {
-				name = e.Name
-			}
-		}
-	}
-	standalone.Finish(doc, cfg, name, owned)
-	if err := doc.Save(); err != nil {
-		return portlaunch.Result{}, err
-	}
-	return portlaunch.Update(doc, cfg, owned)
-}
-
 // ScanPorts looks for source ports on this device and adds the new ones to the list.
 func (c *Controller) ScanPorts() ([]string, error) {
-	cfg, added := standalone.Scan(c.Config())
+	cfg, added := doomports.Scan(c.Config())
 	return added, c.Update(func(n *config.Config) { n.Ports = cfg.Ports })
 }
 
 // AddPort adds a source port program by path.
 func (c *Controller) AddPort(path string) error {
-	cfg, err := standalone.AddPort(c.Config(), path)
+	cfg, err := doomports.AddPort(c.Config(), path)
 	if err != nil {
 		return err
 	}
 	return c.Update(func(n *config.Config) { n.Ports = cfg.Ports })
-}
-
-// ImportFromDoomRunner copies the ports, IWAD folder and presets of DoomRunnerPlus's options
-// file into fps-bridge's own settings and presets file.
-func (c *Controller) ImportFromDoomRunner() error {
-	cfg, err := standalone.Import(c.Config())
-	if err != nil {
-		return err
-	}
-	return c.Update(func(n *config.Config) { n.Ports, n.IWADDir = cfg.Ports, cfg.IWADDir })
 }

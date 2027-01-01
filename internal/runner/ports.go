@@ -1,20 +1,23 @@
+// Package runner knows Doom's source ports: how to find them, which games and maps each plays.
 package runner
 
 import (
-	"fps-bridge/internal/fsutil"
+	"crypto/sha1"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+
+	"fps-bridge/internal/fsutil"
 )
 
-// knownPort describes a source port fps-bridge can register in DoomRunnerPlus by itself.
-// Entries marked unverified are best guesses for the family name and config folder.
+// knownPort describes a source port the bridge finds by itself.
 type knownPort struct {
-	Name   string         // engine name shown in DoomRunnerPlus
-	Family string         // DoomRunnerPlus family
+	Name   string         // as the configuration has it
+	Family string         // decides the command line (Families)
 	File   *regexp.Regexp // matches an executable's lower-cased file name
 	Dir    string         // config and data directory, relative to $HOME
 }
@@ -32,10 +35,6 @@ var knownPorts = []knownPort{
 	port("prboom-plus", "PrBoom", `prboom-plus`, ".prboom-plus"),
 	port("woof-doom", "MBF", `woof|woof-doom`, ".local/share/woof-doom"),
 	port("nugget-doom", "MBF", `nugget-doom`, ".local/share/nugget-doom"),
-	// DoomRunner has no Helion family (its families: ZDoom, ChocolateDoom, PrBoom, MBF, EDGE, KEX),
-	// and an unknown one makes couch-doom use Chocolate Doom's "-merge". PrBoom passes "-file".
-	// The config folder is an unverified guess.
-	// Families as DoomRunner (and couch-doom) know them.
 	port("vkdoom", "ZDoom", `vkdoom`, ".config/vkdoom"),
 	port("zandronum", "ZDoom", `zandronum`, ".config/zandronum"),
 	port("cherry-doom", "MBF", `cherry-doom`, ".local/share/cherry-doom"),
@@ -44,6 +43,7 @@ var knownPorts = []knownPort{
 	port("crispy-doom", "ChocolateDoom", `crispy-doom`, ".local/share/crispy-doom"),
 	port("doomretro", "ChocolateDoom", `doomretro`, ".config/doomretro"),
 	port("edge-classic", "EDGE", `edge-classic`, ".local/share/edge-classic"),
+	// Not of that family: its own command line is asked for by name (IsHelion).
 	port("helion", "PrBoom", `helion`, ".config/Helion"),
 }
 
@@ -149,7 +149,7 @@ func KnownPort(home, name string) (p FoundPort, ok bool) {
 	return FoundPort{}, false
 }
 
-// Families are DoomRunner's engine families, which decide the command-line flags used.
+// Families are the kinds of ports, which decide the command-line flags used.
 var Families = []string{"ZDoom", "PrBoom", "MBF", "ChocolateDoom", "EDGE", "KEX"}
 
 // GuessFamily returns the family of a known port from its program or display name, or "".
@@ -205,4 +205,30 @@ func ProgramProblem(path string) string {
 		return path + " is not executable"
 	}
 	return ""
+}
+
+// IsHelion reports whether a port name is Helion, whose command line differs from every family: it
+// knows -iwad -file -deh -config -savedir -warp -skill +map -nomonsters -fast -nomusic -pistolstart
+// -loadgame +complevel and little else, and treats unknown switches as values.
+func IsHelion(port string) bool { return strings.Contains(strings.ToLower(port), "helion") }
+
+// EngineID is the id older bridges gave a port of this name; a configuration may still name one.
+func EngineID(name string) string {
+	sum := sha1.Sum([]byte(strings.ToLower(name)))
+	return strings.ToUpper(hex.EncodeToString(sum[:4]))
+}
+
+// ListIWADs are the files in an IWAD folder that can be one.
+func ListIWADs(dir string) []string {
+	var out []string
+	es, _ := os.ReadDir(dir)
+	for _, e := range es {
+		switch strings.ToLower(filepath.Ext(e.Name())) {
+		case ".wad", ".iwad", ".pk3", ".ipk3", ".pk7", ".ipk7":
+			if !e.IsDir() {
+				out = append(out, filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+	return out
 }

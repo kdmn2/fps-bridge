@@ -43,7 +43,7 @@ type place struct {
 
 // open shows one of the top sections, at the place where it was left.
 func (u *ui) open(s screen) {
-	u.browsing = nil
+	u.browsing, u.choosing = nil, nil
 	if s == u.screen {
 		return
 	}
@@ -290,9 +290,16 @@ func (u *ui) hints() []hint {
 	if u.browsing != nil {
 		return u.browseHints()
 	}
+	if u.choosing != nil {
+		return []hint{{"A", "Use this port"}, {"B", "Cancel"}}
+	}
 	switch u.screen {
 	case screenPlay:
-		return []hint{{"A", "Play"}, {"X", "Sync"}, {"LT RT", "Game"}, {"Start", "Source ports"}}
+		a := "Play"
+		if u.onPortButton() {
+			a = "Change port"
+		}
+		return []hint{{"A", a}, {"X", "Sync"}, {"LT RT", "Game"}, {"Start", "Source ports"}}
 	case screenGet:
 		return []hint{{"A", "Choose"}, {"X", "Sync"}, {"LT RT", "Game"}, {"B", "Back"}}
 	case screenGames:
@@ -342,7 +349,7 @@ func (u *ui) bottomLine() layout.Widget {
 		return line(fmt.Sprintf("Syncing: %s of %s", fmtBytes(job.Done), fmtBytes(job.Total)), style{color: u.theme.fg})
 	case job.Running:
 		return line("Working…", style{color: u.theme.fg})
-	case u.browsing != nil:
+	case u.browsing != nil || u.choosing != nil:
 		return line("", style{})
 	case u.screen == screenGames || u.screen == screenServer && !(u.savesAsked && job.Finished):
 		return line("Changes save as you make them.", style{color: u.theme.fg})

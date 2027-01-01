@@ -408,7 +408,8 @@ func (u *ui) gameDirRows(g string) []setRow {
 	if len(gs.baseDirs) == 0 && !typed {
 		rows = append(rows, u.rowLabel("None found in Steam (also on the SD card), GOG, Heroic or the ports' folders.", orange, 15))
 	}
-	rows = append(rows, u.rowPath("Another folder", "", &gs.baseDir, u.askGameDir(g, title, folder)), u.rowHead("Port that starts "+title+" maps"))
+	rows = append(rows, u.rowPath("Another folder", "", &gs.baseDir, u.askGameDir(g, title, folder)), u.rowHead("Port that starts "+title+" maps"),
+		u.rowLabel("A map keeps the port it was first played with. Choose another one for it on the Play page.", muted, 15))
 	auto := "The first of the list that works"
 	if p := cfg.GamePort(g); p != nil && gs.port == "" {
 		auto = "Now " + p.Label()

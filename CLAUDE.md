@@ -6,7 +6,7 @@ It is the **client** in a set of three repos:
 | Repo | Path on srubuntu | Role |
 | --- | --- | --- |
 | boomer-map-manager | `~/Projects/doom-wad-manager` | Server: admin UI, read-only launcher API `/api/v1`, writable saves API `/saves/v1` |
-| **fps-bridge** (this) | `~/Projects/doom-bridge` | Client: pulls collections, starts Doom maps (and writes couch-doom presets), unpacks Quake / Quake II / Half-Life mods, downloads Build ZIPs, runs ports, syncs saves |
+| **fps-bridge** (this) | `~/Projects/doom-bridge` | Client: pulls collections, starts Doom maps, unpacks Quake / Quake II / Half-Life mods, downloads Build ZIPs, runs ports, syncs saves |
 | quake-mods-server | `~/Projects/quake-mods-site` | **Frozen** (2026-12-18). Replaced by BMM's Quake support plus this bridge. Do not integrate with it |
 
 ```
@@ -31,7 +31,7 @@ Client side, in this repo:
   the scope `engine/doom-<slug>`; plays are not reported to the server (no package there).
 - `internal/syncer`: Doom and Quake sync (`quake.go`, `iwads.go`).
 - `internal/quakeinstall`, `internal/unpack`: unpacking Quake ZIPs into `<base folder>/<gamedir>` (archiveRoot, `installDir: "maps"`, safety checks, install marker).
-- `internal/savesync`: saves sync; `internal/portlaunch`, `internal/couchdoom`, `internal/quake`: finding and running ports and launchers.
+- `internal/savesync`: saves sync; `internal/portlaunch`, `internal/runner`, `internal/quake`: finding and running ports. `internal/couchdoom` only takes out what bridges up to v0.29 wrote for couch-doom (`ctl.ForgetCouchDoom`, once at the start).
 
 If a change needs something the server does not provide yet, change the server and its docs first (same branch name in both repos, e.g. `quake-support`), then the client. Do not invent fields the docs do not define. Unknown `installDir` values must fail, not guess.
 
@@ -77,8 +77,12 @@ never while the port runs, with one copy of the original in `port-settings/<port
 for a file, has a byte-order mark, lists of commands per key (the AutoMap ones share keys and must stay) and its folder is
 `~/.config/Helion` unless `~/.config/helion` exists (`runner.SettingsDir`; never create the latter).
 
-Doom maps start through `ctl.DoomPlayCommand` (`internal/ctl/doom.go`), from the stored preset, so maps synced by older bridges
-start too; `portlaunch.Doom.Command` has each family's arguments, `runner.NeedsZDoom` finds maps for ZDoom's kind.
+Doom maps start through `ctl.DoomPlayCommand` (`internal/ctl/doom.go`), from the IWAD and files in the state; the presets
+of bridges up to v0.29 are read once (`state/presets.go`); `portlaunch.Doom.Command` has each family's arguments, `runner.NeedsZDoom` finds maps for ZDoom's kind.
+
+The port of every Play entry comes from `ctl.portOf` (`internal/ctl/mapport.go`): chosen, the server's, first played, the game's. All games
+go through it; the record is `map-ports.json` (`state/mapports.go`), a file of its own because a sync writes
+the state as it read it. `RememberPort` notes the first port after a play that worked; `--port` is never noted.
 
 A press is handled while the window is being laid out, so it can change the page, port or list that the rest of the same
 frame still draws. `internal/gui/fuzz_test.go` presses at random (several things per frame, ports vanishing, any window size);

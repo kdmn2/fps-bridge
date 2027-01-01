@@ -92,7 +92,7 @@ func (r *rig) read(name string) string {
 func (r *rig) play() error {
 	want := false
 	return Recorded(r.cfg, playlog.Play{Game: "quake", Title: "Quake", Port: "Ironwail"}, func() (*exec.Cmd, error) {
-		c, _, err := GamePlayCommand(r.cfg, r.st, "quake", "", "Ironwail", r.home, nil)
+		c, _, err := GamePlayCommand(r.cfg, r.st, "quake", "", "Ironwail")
 		want = WantsGyro(r.cfg, r.st, "quake", "", "Ironwail")
 		return c, err
 	}, &want)()

@@ -44,6 +44,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/library/sync", s.postLibrarySync)
 	mux.HandleFunc("GET /api/play", s.getPlay)
 	mux.HandleFunc("POST /api/play", s.postPlay)
+	mux.HandleFunc("GET /api/play/port", s.getPlayPort)
+	mux.HandleFunc("POST /api/play/port", s.postPlayPort)
 	mux.HandleFunc("POST /api/scan", s.postScan)
 	mux.HandleFunc("GET /api/saves/conflicts", s.getConflicts)
 	mux.HandleFunc("POST /api/saves/settle", s.postSettle)
@@ -92,22 +94,20 @@ func (s *Server) getState(w http.ResponseWriter, r *http.Request) {
 	cfg := s.Ctl.Config()
 	writeJSON(w, 200, map[string]any{
 		"config": map[string]any{
-			"server_url":          cfg.ServerURL,
-			"token_set":           cfg.Token != "",
-			"saves_token_set":     cfg.SavesToken != "",
-			"device_id":           cfg.DeviceID,
-			"engine":              cfg.Engine,
-			"default_iwad":        cfg.DefaultIWAD,
-			"library_dir":         cfg.LibraryDir,
-			"options_path":        cfg.OptionsPath,
-			"couchdoom_state_dir": cfg.CouchDoomStateDir,
-			"iwad_dir":            cfg.IWADDir,
-			"auto_sync_saves":     cfg.AutoSyncSaves,
-			"verify_files":        cfg.VerifyFiles,
-			"device_saves":        cfg.SaveSpace == "device",
-			"quake_basedir":       cfg.Quake.BaseDir,
-			"quake_port":          cfg.Quake.Port,
-			"quake_args":          cfg.Quake.Args,
+			"server_url":      cfg.ServerURL,
+			"token_set":       cfg.Token != "",
+			"saves_token_set": cfg.SavesToken != "",
+			"device_id":       cfg.DeviceID,
+			"engine":          cfg.Engine,
+			"default_iwad":    cfg.DefaultIWAD,
+			"library_dir":     cfg.LibraryDir,
+			"iwad_dir":        cfg.IWADDir,
+			"auto_sync_saves": cfg.AutoSyncSaves,
+			"verify_files":    cfg.VerifyFiles,
+			"device_saves":    cfg.SaveSpace == "device",
+			"quake_basedir":   cfg.Quake.BaseDir,
+			"quake_port":      cfg.Quake.Port,
+			"quake_args":      cfg.Quake.Args,
 		},
 		"game":  config.ParseGame(cfg.Game),
 		"games": s.games(cfg),
@@ -241,10 +241,13 @@ func (s *Server) getPlay(w http.ResponseWriter, r *http.Request) {
 		Sub     string `json:"sub"`
 		Ready   bool   `json:"ready"`
 		Problem string `json:"problem,omitempty"`
+		Port    string `json:"port,omitempty"`
+		Choice  bool   `json:"choice,omitempty"`
+		Note    string `json:"note,omitempty"`
 	}
 	out := make([]item, 0, len(items))
 	for _, p := range items {
-		out = append(out, item{p.Game, p.ID, p.Title, p.Sub, p.Ready, p.Problem})
+		out = append(out, item{p.Game, p.ID, p.Title, p.Sub, p.Ready, p.Problem, p.Port, p.Choice, p.Note})
 	}
 	writeJSON(w, 200, out)
 }
@@ -264,6 +267,38 @@ func (s *Server) postPlay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 202, map[string]bool{"started": true})
+}
+
+// getPlayPort lists the ports a Play entry can start with.
+func (s *Server) getPlayPort(w http.ResponseWriter, r *http.Request) {
+	ch, err := s.Ctl.PortChoice(config.ParseGame(r.URL.Query().Get("game")), r.URL.Query().Get("id"))
+	if err != nil {
+		fail(w, http.StatusNotFound, err)
+		return
+	}
+	type port struct {
+		Label string `json:"label"`
+		Note  string `json:"note,omitempty"`
+		Off   bool   `json:"off,omitempty"`
+	}
+	ports := []port{}
+	for _, p := range ch.Ports {
+		ports = append(ports, port{p.Label, p.Note, p.Off})
+	}
+	writeJSON(w, 200, map[string]any{"auto": ch.Auto, "why": ch.Why, "chosen": ch.Chosen, "ports": ports})
+}
+
+func (s *Server) postPlayPort(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Game, ID, Port string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	if err := s.Ctl.ChoosePort(config.ParseGame(in.Game), in.ID, in.Port); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
@@ -330,8 +365,6 @@ func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
 		set("engine", &c.Engine)
 		set("default_iwad", &c.DefaultIWAD)
 		set("library_dir", &c.LibraryDir)
-		set("options_path", &c.OptionsPath)
-		set("couchdoom_state_dir", &c.CouchDoomStateDir)
 		set("quake_basedir", &c.Quake.BaseDir)
 		set("quake_port", &c.Quake.Port)
 		set("quake_args", &c.Quake.Args)

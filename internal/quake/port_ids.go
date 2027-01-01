@@ -2,40 +2,8 @@ package quake
 
 import (
 	"path/filepath"
-	"regexp"
 	"strings"
-
-	"fps-bridge/internal/fsutil"
-	"fps-bridge/internal/runner"
 )
-
-// couchQuakeName matches couch-quake's program: the pip script (couch-quake), the PyInstaller
-// build (CouchQuake) and AppImages or versioned builds of either.
-var couchQuakeName = regexp.MustCompile(`^(couch-?quake)([-_.]v?[0-9][-_.0-9a-z]*)?([-_.](linux|x86_64|amd64))*(\.appimage|\.x86_64)?$`)
-
-var couchRoots = []string{"Apps", "Applications", "Games", "Documents", "Downloads", ".local/bin", "Desktop"}
-
-// LocateCouchQuake finds a couch-quake program below home (a few folders deep) or in the PATH
-// directories, in the same places couch-doom is looked for. It returns "" when there is none.
-func LocateCouchQuake(home string, pathDirs []string) string {
-	exe := ""
-	consider := func(p string) {
-		base := strings.ToLower(filepath.Base(p))
-		if exe != "" || !couchQuakeName.MatchString(base) || !programExtOK(base) || runner.ProgramProblem(p) != "" {
-			return
-		}
-		exe = p
-	}
-	for _, r := range couchRoots {
-		fsutil.Walk(filepath.Join(home, r), 3, consider)
-	}
-	for _, d := range pathDirs {
-		if d != "" && exe == "" {
-			fsutil.Walk(d, 1, consider)
-		}
-	}
-	return exe
-}
 
 // IronwailFlatpak is Ironwail's Flatpak application ID.
 const IronwailFlatpak = "io.github.andrei_drexler.ironwail"

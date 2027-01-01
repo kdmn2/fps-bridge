@@ -84,7 +84,7 @@ func TestPackagePort(t *testing.T) {
 	st := &state.State{Quake: map[string]state.QuakePackage{"p": {Game: "quake2", BaseDir: base, Gamedir: "zer0", StartMap: "resist", Files: []string{"x"}, Port: "kmquake2"}}}
 	name := func(portID string) string {
 		t.Helper()
-		_, n, err := GamePlayCommand(cfg, st, "quake2", "p", portID, dir, nil)
+		_, n, err := GamePlayCommand(cfg, st, "quake2", "p", portID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,11 +96,9 @@ func TestPackagePort(t *testing.T) {
 	if n := name("yquake2"); n != "Yamagi Quake II" {
 		t.Fatalf("asked for: %s", n)
 	}
-	if note := portNote(cfg, "quake2", "kmquake2"); note != "" {
-		t.Fatalf("note %q", note)
-	}
 	os.Remove(filepath.Join(dir, "kmquake2"))
-	if n, note := name(""), portNote(cfg, "quake2", "kmquake2"); n != "Yamagi Quake II" || note != "made for KMQuake2, which is not on this device" {
+	_, p, note, _ := portOf(cfg, st, "quake2", "p", "")
+	if n := name(""); n != "Yamagi Quake II" || p.Name != n || note != "made for KMQuake2, which is not on this device" {
 		t.Fatalf("missing port: %s, %q", n, note)
 	}
 }

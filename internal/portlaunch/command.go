@@ -1,3 +1,4 @@
+// Package portlaunch builds the command line that starts a Doom port.
 package portlaunch
 
 import (
@@ -13,7 +14,7 @@ import (
 	"fps-bridge/internal/runner"
 )
 
-// Doom is one start of a Doom port by the bridge itself, without a frontend.
+// Doom is one start of a Doom port.
 type Doom struct {
 	IWAD    string
 	Base    string // the original's IWAD, when IWAD is an add-on that needs it (Game.Needs)
