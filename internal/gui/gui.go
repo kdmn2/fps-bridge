@@ -835,8 +835,6 @@ func (u *ui) pathRow(gtx layout.Context, label, hint string, ed *widget.Editor, 
 	)
 }
 
-func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
-
 // replaceProcess is fsutil.Replace; the tests must stay themselves.
 var replaceProcess = fsutil.Replace
 

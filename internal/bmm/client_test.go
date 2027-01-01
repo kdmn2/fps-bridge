@@ -20,13 +20,13 @@ func TestRetriesOn429(t *testing.T) {
 			w.Write([]byte(`{"code":"rate_limited","detail":"Request budget exceeded"}`))
 			return
 		}
-		w.Write([]byte(`{"categories":[],"tags":[],"games":[],"ports":[]}`))
+		w.Write([]byte(`{}`))
 	}))
 	defer srv.Close()
 	c := New(srv.URL, "tok")
 	var waits int
 	c.OnWait = func(string) { waits++ }
-	if _, err := c.Taxonomy(context.Background()); err != nil {
+	if _, err := c.Package(context.Background(), "p"); err != nil {
 		t.Fatal(err)
 	}
 	if calls.Load() != 3 || waits != 2 {
@@ -44,7 +44,7 @@ func TestGivesUpAfterRetries(t *testing.T) {
 	defer srv.Close()
 	c := New(srv.URL, "tok")
 	start := time.Now()
-	_, err := c.Taxonomy(context.Background())
+	_, err := c.Package(context.Background(), "p")
 	if ae, ok := err.(*APIError); !ok || ae.Status != 429 {
 		t.Fatalf("err = %v", err)
 	}
@@ -105,18 +105,11 @@ func TestDecodesFamilyFields(t *testing.T) {
 	if GameFamily(m.Family) != FamilyDoom || m.Quake != nil || m.LoadOrder[0].ArchiveRoot != nil {
 		t.Fatalf("doom manifest decoded as %+v", m)
 	}
-	ids, err := c.ReleasedPackageIDs(context.Background(), FamilyQuake)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(ids) != 1 || ids["q"] != FamilyQuake {
-		t.Fatalf("ids = %v", ids)
-	}
 	pkgs, err := c.ReleasedPackages(context.Background(), FamilyQuake)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pkgs["q"] != (ReleasedPackage{Family: FamilyQuake, BaseGame: "hipnotic", Title: pkgs["q"].Title}) {
+	if len(pkgs) != 1 || pkgs["q"] != (ReleasedPackage{Family: FamilyQuake, BaseGame: "hipnotic", Title: pkgs["q"].Title}) {
 		t.Fatalf("packages = %v", pkgs)
 	}
 }

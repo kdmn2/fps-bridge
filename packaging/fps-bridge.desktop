@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=FPS Bridge
-Comment=Sync Boomer Map Manager collections and saves to couch-doom
+Comment=Sync Boomer Map Manager collections and saves, and play them
 Exec=fps-bridge
 Icon=fps-bridge
 Categories=Game;Utility;

@@ -123,7 +123,7 @@ func pullInBases(ctx context.Context, d Deps, game string, bases *quake.BaseGame
 				base.pulledBy = append(base.pulledBy, pl.pkg.Title)
 			}
 		default:
-			bp, err := resolveQuakeAt(ctx, d, game, bases, a.basePackageID, a.baseReleaseID)
+			bp, err := resolveQuake(ctx, d, game, bases, a.basePackageID, a.baseReleaseID)
 			if err != nil || !strings.EqualFold(bp.gamedir.Gamedir, a.baseGamedir) {
 				pl.addon = nil
 				continue

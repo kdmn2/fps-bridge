@@ -8,7 +8,7 @@ import (
 
 // Spec describes one game installed the "gamedir" way (docs/GAMES.md on the server): Quake,
 // Quake II or Half-Life. Mods are unpacked into <base folder>/<gamedir>, beside the base game's
-// own folder. The package-level functions (ScanPorts, FindBaseDirs, IsBaseDir, ...) are Quake's.
+// own folder.
 type Spec struct {
 	ID    string // family id: quake, quake2, halflife
 	Title string
@@ -153,7 +153,7 @@ var HalfLife = Spec{
 	ID: "halflife", Title: "Half-Life", BaseFolder: "valve", IdentFile: "halflife.wad",
 	Folders: hlFolders,
 	ports: []knownPort{
-		{Name: SteamHalfLife}, // added by FindPorts when Steam and the game are present
+		{Name: SteamHalfLife}, // added by ScanPorts when Steam and the game are present
 		qport("Xash3D FWGS", `xash3d|xash3d-fwgs|xash`, "su.xash.Engine"), // Flatpak ID: guess
 	},
 	home:  []string{"Games/Half-Life", "Games/half-life", "Half-Life", "GOG Games/Half-Life", ".xash3d"},
@@ -183,20 +183,6 @@ var HalfLife = Spec{
 
 // SteamHalfLife is the port entry for Half-Life run through Steam.
 const SteamHalfLife = "Half-Life (Steam)"
-
-// steamLibraries are the steamapps/common folders below home and on SD cards.
-func steamLibraries(home string) []string {
-	out := []string{
-		filepath.Join(home, ".local/share/Steam/steamapps/common"),
-		filepath.Join(home, ".steam/steam/steamapps/common"),
-		filepath.Join(home, ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common"),
-	}
-	for _, pat := range []string{"/run/media/*/steamapps/common", "/run/media/*/*/steamapps/common"} {
-		m, _ := filepath.Glob(pat)
-		out = append(out, m...)
-	}
-	return out
-}
 
 // Folder returns the usual folder of a base game slug ("" or the family's own id: the base
 // folder, e.g. id1).
@@ -238,4 +224,15 @@ var BuildPorts = Spec{
 }
 
 // SteamLibraries are the steamapps/common folders below home and on SD cards.
-func SteamLibraries(home string) []string { return steamLibraries(home) }
+func SteamLibraries(home string) []string {
+	out := []string{
+		filepath.Join(home, ".local/share/Steam/steamapps/common"),
+		filepath.Join(home, ".steam/steam/steamapps/common"),
+		filepath.Join(home, ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common"),
+	}
+	for _, pat := range []string{"/run/media/*/steamapps/common", "/run/media/*/*/steamapps/common"} {
+		m, _ := filepath.Glob(pat)
+		out = append(out, m...)
+	}
+	return out
+}

@@ -44,9 +44,6 @@ type LibraryItem struct {
 	Picture    *bmm.ScreenshotRef // the package's main image, nil without one
 }
 
-// IsPackageChoice reports whether an entry of a library choice is a single package.
-func IsPackageChoice(id string) bool { return syncer.IsPackageChoice(id) }
-
 // ChoiceState says how much of a collection a choice takes: all of it (the collection itself is
 // chosen, which also takes packages added to it later), some packages, or none. n counts the
 // chosen packages among items (all of them when the collection is chosen).
@@ -76,10 +73,9 @@ func (l LibraryCollection) ItemsFor(game string) []LibraryItem {
 	return out
 }
 
-// ToggleItem changes the choice of one package of the collection (items are the ones shown, for
-// the game filtered to). Unticking one package of a collection chosen whole keeps the others,
+// ToggleItem changes the choice of one package of the collection. Unticking one package of a collection chosen whole keeps the others,
 // one by one; ticking the last unticked one leaves them chosen one by one.
-func (l LibraryCollection) ToggleItem(chosen map[string]bool, items []LibraryItem, id string) {
+func (l LibraryCollection) ToggleItem(chosen map[string]bool, id string) {
 	if chosen[l.CollectionID] {
 		delete(chosen, l.CollectionID)
 		for _, it := range l.Items {
@@ -334,7 +330,7 @@ func planGames(selected []string, cols []LibraryCollection, prev func(string) []
 			}
 		}
 		for _, id := range selected {
-			if (IsPackageChoice(id) || syncer.IsGameChoice(id)) && gameOf[id] == g {
+			if (syncer.IsPackageChoice(id) || syncer.IsGameChoice(id)) && gameOf[id] == g {
 				sel = append(sel, id)
 			}
 		}
@@ -418,6 +414,7 @@ func (c *Controller) StartLibrary(selected []string, cols []LibraryCollection, o
 		c.mutate(func(j *Job) {
 			j.Running, j.Finished = false, true
 			j.Synced, j.Skipped = synced, skipped
+			j.Log = append(j.Log, finishLine(synced, skipped, errs, ctx.Err() != nil))
 			if ctx.Err() != nil {
 				errs = append(errs, "cancelled")
 			}
@@ -439,11 +436,10 @@ type PlayItem struct {
 	Problem string
 	Note    string // something to know that does not keep it from starting
 	// Last and Seconds are the last play and the time played, on every device the server knows.
-	Last     time.Time
-	Seconds  int
-	Failed   bool   // the last play ended with an error
-	Picture  string // file with the package's picture, "" without one
-	Continue bool   // the item played last, listed again at the top
+	Last    time.Time
+	Seconds int
+	Failed  bool   // the last play ended with an error
+	Picture string // file with the package's picture, "" without one
 }
 
 // PlayItems lists what can be started across the shown games, by title within each game.

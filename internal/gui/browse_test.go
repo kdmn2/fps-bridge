@@ -47,7 +47,7 @@ func TestReadFolder(t *testing.T) {
 	if got := list(true, program); got != ".steam A b link eduke32 New.AppImage" {
 		t.Error(got)
 	}
-	if got := list(false, endsIn(".grp")); got != "A b link DUKE3D.GRP" {
+	if got := list(false, func(name string, _ os.FileMode) bool { return strings.HasSuffix(strings.ToLower(name), ".grp") }); got != "A b link DUKE3D.GRP" {
 		t.Error(got)
 	}
 }

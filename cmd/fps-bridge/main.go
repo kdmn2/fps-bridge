@@ -311,7 +311,7 @@ func playBuild(cfg *config.Config, mod, portID, mapName string) int {
 		return headlessSaves(cfg, "", "", config.GameBuild)
 	}
 	defer report(cfg)
-	return ctl.RunBetweenSavesWith(name, ctl.RememberPort(*cfg, st, rec.Game, mod, portID, ctl.Recorded(*cfg, rec, func() (*exec.Cmd, error) { return cmd, nil }, nil)), syncSaves, swap, os.Stderr)
+	return ctl.RunBetweenSaves(name, ctl.RememberPort(*cfg, st, rec.Game, mod, portID, ctl.Recorded(*cfg, rec, func() (*exec.Cmd, error) { return cmd, nil }, nil)), syncSaves, swap, os.Stderr)
 }
 
 // playDoom syncs Doom saves, runs a port on a downloaded map, waits for it, and syncs saves again.
@@ -348,7 +348,7 @@ func runBetweenSaves(cfg *config.Config, st *state.State, rec playlog.Play, mod,
 		return headlessSaves(cfg, "", "", rec.Game)
 	}
 	defer report(cfg)
-	return ctl.RunBetweenSavesWith(rec.Port, ctl.RememberPort(*cfg, st, rec.Game, mod, portID, ctl.Recorded(*cfg, rec, cmd, wantGyro)), syncSaves, nil, os.Stderr)
+	return ctl.RunBetweenSaves(rec.Port, ctl.RememberPort(*cfg, st, rec.Game, mod, portID, ctl.Recorded(*cfg, rec, cmd, wantGyro)), syncSaves, nil, os.Stderr)
 }
 
 // report tells the server how the last games went. It is sent again after the next game, or when

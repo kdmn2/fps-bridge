@@ -288,10 +288,9 @@ Publish a version with `scripts/release.sh v1.2.3` (needs `gh` and Docker; the r
 
 ## Saved games
 
-- Each package gets its own save folder per source port, `<library>/saves/<package id>/<port>` by default. The **Saves folder** setting moves it, e.g. `~/Documents/games/doom/saves/<package>/<port>`: `~` is your home folder, `<package>` the package id and `<port>` the source port; a folder without placeholders gets `<package>/<port>` appended (set per
-  preset as DoomRunner's save folder), so maps no longer overwrite each other's saves and ports, whose
+- Each package gets its own save folder per source port, `<library>/saves/<package id>/<port>` by default. The **Saves folder** setting moves it, e.g. `~/Documents/games/doom/saves/<package>/<port>`: `~` is your home folder, `<package>` the package id and `<port>` the source port; a folder without placeholders gets `<package>/<port>` appended. So maps do not overwrite each other's saves, and ports, whose
   save formats are incompatible, do not mix theirs. Untick the option in Settings to
-  keep the old shared folder. Existing saves are not moved.
+  use the port's one shared folder instead. Existing saves are not moved.
 
 ## Saves sync
 

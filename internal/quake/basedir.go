@@ -28,9 +28,6 @@ func findCI(dir, name string) string {
 	return ""
 }
 
-// IsBaseDir reports whether dir holds a Quake install: an id1 folder with pak0.pak.
-func IsBaseDir(dir string) bool { return Quake1.IsBaseDir(dir) }
-
 // IsBaseDir reports whether dir holds the game: its base folder with the identifying file.
 func (s *Spec) IsBaseDir(dir string) bool {
 	b := findCI(dir, s.BaseFolder)
@@ -44,7 +41,7 @@ func (s *Spec) baseDirCandidates(home string) []string {
 	for _, p := range s.home {
 		out = append(out, filepath.Join(home, p))
 	}
-	for _, lib := range steamLibraries(home) {
+	for _, lib := range SteamLibraries(home) {
 		for _, d := range s.steam {
 			out = append(out, filepath.Join(lib, d))
 		}
@@ -56,9 +53,6 @@ func (s *Spec) baseDirCandidates(home string) []string {
 	}
 	return out
 }
-
-// FindBaseDirs lists the Quake base folders found (see Spec.FindBaseDirs).
-func FindBaseDirs(home string) []string { return Quake1.FindBaseDirs(home) }
 
 // FindBaseDirs lists the game's base folders found below home, in Steam libraries and on SD
 // cards, best guesses first, without duplicates.
@@ -109,19 +103,12 @@ func (b BaseGame) Flag() string {
 }
 
 // BaseGames finds base games in one base folder by the SHA-256 of their identifying file
-// (pak0.pak for Quake); it hashes each folder's file once. Spec nil means Quake.
+// (pak0.pak for Quake); it hashes each folder's file once.
 type BaseGames struct {
 	BaseDir string
 	Spec    *Spec
 	bySum   map[string]string // sha256 -> folder name
 	ident   string            // the file bySum was built from
-}
-
-func (x *BaseGames) spec() *Spec {
-	if x.Spec == nil {
-		return &Quake1
-	}
-	return x.Spec
 }
 
 func (x *BaseGames) index() {
@@ -163,20 +150,15 @@ func (e *WrongVersion) Error() string {
 		"to an install that matches", e.Name, filepath.Base(e.Path), filepath.Dir(e.Path), e.Sum, e.Name)
 }
 
-// Find locates base game id. With trusted hashes, a folder whose identifying file matches one of
-// them is required; without, the slug's usual folder (quake: id1) just has to hold that file.
-func (x *BaseGames) Find(id, title string, trusted []string) (BaseGame, error) {
-	return x.FindIn(id, title, "", "", trusted)
-}
-
-// FindIn is Find with the folder and identifying file the server sent ("" = the spec's usual
-// ones).
+// FindIn locates base game id, in the folder and by the identifying file the server sent ("" = the
+// spec's usual ones). With trusted hashes, a folder whose identifying file matches one of them is
+// required; without, the usual folder (quake: id1) just has to hold that file.
 func (x *BaseGames) FindIn(id, title, folder, ident string, trusted []string) (BaseGame, error) {
 	name := title
 	if name == "" {
 		name = id
 	}
-	sp := x.spec()
+	sp := x.Spec
 	if folder == "" {
 		folder = sp.Folder(id)
 	}

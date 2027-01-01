@@ -111,7 +111,7 @@ func read(t *testing.T, p string) string {
 
 func TestSyncQuake(t *testing.T) {
 	d, base := quakeSetup(t)
-	res, err := SyncQuake(context.Background(), d, []string{"mixed"})
+	res, err := SyncGameDir(context.Background(), d, "quake", []string{"mixed"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestSyncQuake(t *testing.T) {
 	var logs []string
 	logf := d.Log
 	d.Log = func(m string) { logs = append(logs, m) }
-	res, err = SyncQuake(context.Background(), d, []string{"mixed"})
+	res, err = SyncGameDir(context.Background(), d, "quake", []string{"mixed"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestSyncQuake(t *testing.T) {
 	}
 	// A deleted file makes the next sync install the release again.
 	os.Remove(filepath.Join(base, "mymod", "gfx.wad"))
-	if _, err := SyncQuake(context.Background(), d, []string{"mixed"}); err != nil {
+	if _, err := SyncGameDir(context.Background(), d, "quake", []string{"mixed"}); err != nil {
 		t.Fatal(err)
 	}
 	d.Log = logf
@@ -177,7 +177,7 @@ func TestSyncQuake(t *testing.T) {
 	}
 
 	// Unticked without "also delete": installs stay and are still remembered.
-	if _, err := SyncQuake(context.Background(), d, nil); err != nil {
+	if _, err := SyncGameDir(context.Background(), d, "quake", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(base, "copper", "progs.dat")); err != nil || len(d.State.Quake) != 2 {
@@ -185,7 +185,7 @@ func TestSyncQuake(t *testing.T) {
 	}
 	// With it: removed, keeping the save; the download cache goes too.
 	d.DeleteFiles = true
-	if _, err := SyncQuake(context.Background(), d, nil); err != nil {
+	if _, err := SyncGameDir(context.Background(), d, "quake", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(base, "copper")); err == nil {
@@ -216,7 +216,7 @@ func TestSyncQuakeRefusesForeignGamedir(t *testing.T) {
 	d, base := quakeSetup(t)
 	os.MkdirAll(filepath.Join(base, "copper"), 0o755)
 	os.WriteFile(filepath.Join(base, "copper", "pak0.pak"), []byte("MINE"), 0o644)
-	res, err := SyncQuake(context.Background(), d, []string{"mixed"})
+	res, err := SyncGameDir(context.Background(), d, "quake", []string{"mixed"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestDoomSyncSkipsQuakePackages(t *testing.T) {
 func TestSyncQuakeNeedsBaseDir(t *testing.T) {
 	d, _ := quakeSetup(t)
 	d.Cfg.Quake.BaseDir = t.TempDir()
-	if _, err := SyncQuake(context.Background(), d, []string{"mixed"}); err == nil || !strings.Contains(err.Error(), "id1/pak0.pak") {
+	if _, err := SyncGameDir(context.Background(), d, "quake", []string{"mixed"}); err == nil || !strings.Contains(err.Error(), "id1/pak0.pak") {
 		t.Fatalf("err = %v", err)
 	}
 }

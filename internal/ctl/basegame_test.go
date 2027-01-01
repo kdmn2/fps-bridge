@@ -102,7 +102,7 @@ func TestMarkMissingAndNote(t *testing.T) {
 	}
 }
 
-func TestRunBetweenSavesSwappedKeepsPackageSaves(t *testing.T) {
+func TestRunBetweenSavesKeepsPackageSaves(t *testing.T) {
 	root := t.TempDir()
 	port := filepath.Join(root, "eduke32")
 	touch(t, filepath.Join(port, "base.esv"))
@@ -112,7 +112,7 @@ func TestRunBetweenSavesSwappedKeepsPackageSaves(t *testing.T) {
 	cmd.Dir = port
 	syncs := 0
 	var errOut strings.Builder
-	if code := RunBetweenSavesSwapped("eduke32", cmd, func() int { syncs++; return 0 }, swap, &errOut); code != 0 {
+	if code := RunBetweenSaves("eduke32", cmd.Run, func() int { syncs++; return 0 }, swap, &errOut); code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
 	if syncs != 2 {

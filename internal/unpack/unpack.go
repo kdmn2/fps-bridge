@@ -90,13 +90,9 @@ func stem(name string) string {
 // ones to load into destDir and returns their paths in load order. The main file is the
 // largest WAD/PK3 member; DEH/BEX members named like it are loaded after it. Other
 // members (readmes, optional add-on WADs) are not extracted; their names are in skipped.
-func Wrapped(zipPath, destDir string) (loads []string, skipped []string, wrapped bool, err error) {
-	return WrappedVerify(zipPath, destDir, false)
-}
-
-// WrappedVerify is Wrapped; with verify, a file already extracted is checked against the zip
-// member's CRC-32 (not only its size) and extracted again when it differs.
-func WrappedVerify(zipPath, destDir string, verify bool) (loads []string, skipped []string, wrapped bool, err error) {
+// With verify, a file already extracted is checked against the zip member's CRC-32 (not
+// only its size) and extracted again when it differs.
+func Wrapped(zipPath, destDir string, verify bool) (loads []string, skipped []string, wrapped bool, err error) {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return nil, nil, false, nil // not a readable zip: let the engine decide

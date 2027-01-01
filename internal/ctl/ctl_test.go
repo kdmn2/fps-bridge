@@ -1,8 +1,6 @@
 package ctl
 
 import (
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,34 +8,7 @@ import (
 
 	"fps-bridge/internal/bmm"
 	"fps-bridge/internal/config"
-	"fps-bridge/internal/syncer"
 )
-
-func TestFilterCollections(t *testing.T) {
-	cols := []bmm.Collection{
-		{CollectionID: "doom", PackageIDs: []string{"d1", "d2", "unreleased"}},
-		{CollectionID: "quake", PackageIDs: []string{"q1"}},
-		{CollectionID: "mixed", PackageIDs: []string{"d1", "q1", "q2"}},
-		{CollectionID: "empty"},
-	}
-	released := map[string]string{"d1": "doom", "d2": "doom", "q1": "quake", "q2": "quake"}
-	show := func(game string) string {
-		var out []string
-		for _, c := range filterCollections(cols, released, game) {
-			out = append(out, c.CollectionID+":"+strings.Join(c.PackageIDs, "+"))
-		}
-		return strings.Join(out, " ")
-	}
-	if got := show(config.GameDoom); got != "doom:d1+d2 mixed:d1 empty:" {
-		t.Fatal(got)
-	}
-	if got := show(config.GameQuake); got != "quake:q1 mixed:q1+q2" {
-		t.Fatal(got)
-	}
-	if len(cols[2].PackageIDs) != 3 {
-		t.Fatal("input changed")
-	}
-}
 
 func TestCollectionsWithServerFamily(t *testing.T) {
 	cols := []bmm.Collection{
@@ -46,19 +17,6 @@ func TestCollectionsWithServerFamily(t *testing.T) {
 		{CollectionID: "dfav", Family: "doom", PackageIDs: []string{"d1"}},
 	}
 	released := map[string]string{"d1": "doom", "q1": "quake"}
-	show := func(game string) string {
-		var out []string
-		for _, c := range filterCollections(cols, released, game) {
-			out = append(out, c.CollectionID+":"+strings.Join(c.PackageIDs, "+"))
-		}
-		return strings.Join(out, " ")
-	}
-	if got := show(config.GameDoom); got != "dfav:d1" {
-		t.Fatal(got)
-	}
-	if got := show(config.GameQuake); got != "qfav:q1 qempty:" {
-		t.Fatal(got)
-	}
 	var lib []string
 	for _, c := range libraryCollections(cols, released, []string{config.GameDoom, config.GameQuake}) {
 		lib = append(lib, c.CollectionID+":"+strings.Join(c.PackageIDs, "+"))
@@ -77,17 +35,19 @@ func TestCollectionsWithServerFamily(t *testing.T) {
 
 func TestFinishLine(t *testing.T) {
 	for _, c := range []struct {
-		res  *syncer.Result
-		err  error
-		want string
+		synced, skipped int
+		errs            []string
+		cancelled       bool
+		want            string
 	}{
-		{&syncer.Result{Synced: 14}, nil, "Done: 14 synced, all up to date."},
-		{&syncer.Result{Synced: 3, Skipped: 1}, nil, "Done: 3 synced, 1 skipped (see the warnings above)."},
-		{&syncer.Result{Synced: 2}, context.Canceled, "Cancelled after 2 synced, 0 skipped."},
-		{nil, errors.New("server unreachable"), "Stopped: server unreachable"},
+		{14, 0, nil, false, "Done: 14 synced, all up to date."},
+		{3, 1, nil, false, "Done: 3 synced, 1 skipped (see the warnings above)."},
+		{2, 0, []string{"Doom: context canceled"}, true, "Cancelled after 2 synced, 0 skipped."},
+		{0, 0, []string{"Doom: server unreachable"}, false, "Stopped: Doom: server unreachable"},
+		{5, 1, []string{"Quake: no folder"}, false, "Not finished: 5 synced, 1 skipped. Quake: no folder"},
 	} {
-		if got := finishLine(c.res, c.err); got != c.want {
-			t.Errorf("finishLine(%+v, %v) = %q, want %q", c.res, c.err, got, c.want)
+		if got := finishLine(c.synced, c.skipped, c.errs, c.cancelled); got != c.want {
+			t.Errorf("finishLine(%+v) = %q", c, got)
 		}
 	}
 }

@@ -575,7 +575,7 @@ func (u *ui) itemRow(gtx layout.Context, i int, col ctl.LibraryCollection, items
 	b := u.clk("item:" + col.CollectionID + ":" + it.ID)
 	for b.Clicked(gtx) {
 		if !busy {
-			col.ToggleItem(u.checked, items, it.ID)
+			col.ToggleItem(u.checked, it.ID)
 		}
 	}
 	on := u.checked[col.CollectionID] || u.checked[it.ID]

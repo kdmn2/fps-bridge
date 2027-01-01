@@ -141,6 +141,7 @@ func (u *ui) portChanged(g string) {
 	if g == config.GameDoom {
 		if u.screen == screenPorts {
 			u.loadPorts()
+			u.portStatus = ""
 		}
 	} else {
 		unsaved := u.fingerprint() != u.stored

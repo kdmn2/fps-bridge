@@ -498,10 +498,6 @@ func program(name string, mode os.FileMode) bool {
 	return mode&0o111 != 0 || strings.HasSuffix(strings.ToLower(name), ".appimage")
 }
 
-func endsIn(ext string) func(string, os.FileMode) bool {
-	return func(name string, _ os.FileMode) bool { return strings.HasSuffix(strings.ToLower(name), ext) }
-}
-
 // askProgram is for a field with a port's program; done adds it.
 func askProgram(title string, done func()) pathAsk {
 	return pathAsk{title: title, files: program, done: done}

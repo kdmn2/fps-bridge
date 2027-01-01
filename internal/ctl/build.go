@@ -22,15 +22,6 @@ type BuildMod struct {
 	state.BuildPackage
 }
 
-// BuildMods lists the downloaded Build packages, by title.
-func (c *Controller) BuildMods() []BuildMod {
-	st, err := state.Load(config.DataDir())
-	if err != nil {
-		return nil
-	}
-	return buildMods(st)
-}
-
 func buildMods(st *state.State) []BuildMod {
 	var out []BuildMod
 	for id, p := range st.Build {
@@ -156,16 +147,6 @@ func buildNames(m BuildMod) []string {
 		names = append(names, filepath.Base(m.Groups[n-1]))
 	}
 	return names
-}
-
-// CheckBuildPlay reports why a Build package could not start, without starting anything.
-func (c *Controller) CheckBuildPlay(mod string) (label string, err error) {
-	st, err := state.Load(config.DataDir())
-	if err != nil {
-		return "", err
-	}
-	_, label, err = BuildPlayCommand(c.Config(), st, mod, "", "", fsutil.Home())
-	return label, err
 }
 
 // ScanBuildPorts looks for Build ports on this device, like ScanGamePorts.

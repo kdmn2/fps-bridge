@@ -25,12 +25,6 @@ type quakePlan struct {
 	pulledBy []string   // titles of the add-ons that need this package (not chosen itself)
 }
 
-// SyncQuake installs the selected collections' Quake packages, each as a gamedir of the Quake
-// base folder, where Quake ports find them. Doom packages are left to Sync.
-func SyncQuake(ctx context.Context, d Deps, selected []string) (*Result, error) {
-	return SyncGameDir(ctx, d, "quake", selected)
-}
-
 // SyncGameDir installs the selected collections' packages of one gamedir game (quake, quake2,
 // halflife), each as a gamedir of that game's base folder. Other games' packages, and other
 // games' installs, are left alone.
@@ -93,7 +87,7 @@ func SyncGameDir(ctx context.Context, d Deps, game string, selected []string) (*
 	var total int64
 	counted := map[string]bool{}
 	for _, id := range pkgIDs {
-		pl, err := resolveQuake(ctx, d, game, bases, id)
+		pl, err := resolveQuake(ctx, d, game, bases, id, "")
 		if errors.Is(err, errOtherFamily) {
 			continue
 		}
@@ -302,12 +296,8 @@ func removeQuakeInstall(d Deps, id string, p state.QuakePackage, warn func(strin
 	}
 }
 
-func resolveQuake(ctx context.Context, d Deps, game string, bases *quake.BaseGames, packageID string) (*quakePlan, error) {
-	return resolveQuakeAt(ctx, d, game, bases, packageID, "")
-}
-
-// resolveQuakeAt is resolveQuake for an exact release ("" = the package's latest).
-func resolveQuakeAt(ctx context.Context, d Deps, game string, bases *quake.BaseGames, packageID, releaseID string) (*quakePlan, error) {
+// resolveQuake plans a package at a release ("" = its latest).
+func resolveQuake(ctx context.Context, d Deps, game string, bases *quake.BaseGames, packageID, releaseID string) (*quakePlan, error) {
 	pkg, err := d.Client.Package(ctx, packageID)
 	if err != nil {
 		return nil, fmt.Errorf("package %s: %w", packageID, err)

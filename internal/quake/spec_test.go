@@ -34,14 +34,14 @@ func TestQuake2AndHalfLifeSpecs(t *testing.T) {
 		t.Fatalf("quake found in %v", got)
 	}
 
-	bg, err := (&BaseGames{BaseDir: hl, Spec: &HalfLife}).Find("opfor", "Opposing Force", nil)
+	bg, err := (&BaseGames{BaseDir: hl, Spec: &HalfLife}).FindIn("opfor", "Opposing Force", "", "", nil)
 	if err != nil || bg.Folder != "gearbox" {
 		t.Fatalf("opfor = %+v %v", bg, err)
 	}
-	if _, err := (&BaseGames{BaseDir: hl, Spec: &HalfLife}).Find("bshift", "Blue Shift", nil); err == nil {
+	if _, err := (&BaseGames{BaseDir: hl, Spec: &HalfLife}).FindIn("bshift", "Blue Shift", "", "", nil); err == nil {
 		t.Fatal("bshift found without its folder")
 	}
-	if bg, err := (&BaseGames{BaseDir: q2, Spec: &Quake2}).Find("quake2", "Quake II", nil); err != nil || bg.Folder != "baseq2" {
+	if bg, err := (&BaseGames{BaseDir: q2, Spec: &Quake2}).FindIn("quake2", "Quake II", "", "", nil); err != nil || bg.Folder != "baseq2" {
 		t.Fatalf("quake2 = %+v %v", bg, err)
 	}
 
@@ -62,7 +62,7 @@ func TestQuake2AndHalfLifeSpecs(t *testing.T) {
 		t.Fatalf("xash args = %s", got)
 	}
 	// Quake keeps its command line.
-	if got := strings.Join((Launch{BaseDir: "/q", Gamedir: "ad", BaseGame: "hipnotic"}).Args(), " "); got != "-basedir /q -game ad -hipnotic" {
+	if got := strings.Join((Launch{Spec: &Quake1, BaseDir: "/q", Gamedir: "ad", BaseGame: "hipnotic"}).ArgsFor(Port{}), " "); got != "-basedir /q -game ad -hipnotic" {
 		t.Fatalf("quake args = %s", got)
 	}
 	if p := HalfLife.PortFromPath("/opt/xash3d"); p.Name != "Xash3D FWGS" {

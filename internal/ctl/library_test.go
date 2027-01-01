@@ -78,8 +78,7 @@ func TestLibraryItemsOtherAndSinglePackages(t *testing.T) {
 
 	// Unticking one package of a collection chosen whole keeps the others one by one.
 	chosen := map[string]bool{"col_j": true}
-	quakeItems := lib[0].ItemsFor("quake")
-	lib[0].ToggleItem(chosen, quakeItems, "pkg_q1")
+	lib[0].ToggleItem(chosen, "pkg_q1")
 	if chosen["col_j"] || chosen["pkg_q1"] || !chosen["pkg_d1"] {
 		t.Fatalf("after unticking one = %v", chosen)
 	}

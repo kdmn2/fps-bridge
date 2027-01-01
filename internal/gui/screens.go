@@ -16,15 +16,14 @@ import (
 
 // portUI is the editable state of one source port on the Source ports screen.
 type portUI struct {
-	port    config.Port // name and config folder, kept as they were
-	family  string
-	path    widget.Editor
-	args    widget.Editor
-	env     widget.Editor
-	compat  widget.Editor
-	problem string
-	famBtn  widget.Clickable
-	rmBtn   widget.Clickable
+	port   config.Port // name and config folder, kept as they were
+	family string
+	path   widget.Editor
+	args   widget.Editor
+	env    widget.Editor
+	compat widget.Editor
+	famBtn widget.Clickable
+	rmBtn  widget.Clickable
 }
 
 func singleLine(text string) widget.Editor {
@@ -42,7 +41,6 @@ func (u *ui) loadPorts() {
 		}
 		u.portRows = append(u.portRows, newPortUI(p))
 	}
-	u.portStatus = ""
 }
 
 func newPortUI(p config.Port) *portUI {
@@ -52,7 +50,6 @@ func newPortUI(p config.Port) *portUI {
 	}
 	r.path, r.args, r.env, r.compat = singleLine(p.Path), singleLine(p.Args), singleLine(p.Env), singleLine(p.Compat)
 	r.compat.Filter = "0123456789"
-	r.problem = runner.ProgramProblem(p.Path)
 	return r
 }
 
@@ -110,6 +107,7 @@ func (u *ui) saveLaunch() error {
 func (u *ui) handleScreens(gtx layout.Context) {
 	for u.portsNav.Clicked(gtx) {
 		u.loadPorts()
+		u.portStatus = ""
 		u.screen = screenPorts
 	}
 	for u.launchNav.Clicked(gtx) {
@@ -148,7 +146,7 @@ func (u *ui) handleScreens(gtx layout.Context) {
 			default:
 				u.portStatus = "Added: " + strings.Join(added, ", ")
 			}
-			u.loadPorts2()
+			u.loadPorts()
 		}
 		for u.addBtn.Clicked(gtx) {
 			if err := u.savePorts(); err != nil {
@@ -161,7 +159,7 @@ func (u *ui) handleScreens(gtx layout.Context) {
 				u.portStatus = "Added."
 				u.addPath.SetText("")
 			}
-			u.loadPorts2()
+			u.loadPorts()
 		}
 		for u.screenDone.Clicked(gtx) {
 			if err := u.savePorts(); err != nil {
@@ -187,13 +185,6 @@ func (u *ui) handleScreens(gtx layout.Context) {
 			u.screen = screenGames
 		}
 	}
-}
-
-// loadPorts2 reloads the ports list but keeps the status message.
-func (u *ui) loadPorts2() {
-	status := u.portStatus
-	u.loadPorts()
-	u.portStatus = status
 }
 
 func (u *ui) check(b *widget.Bool, text string) layout.Widget {
@@ -277,9 +268,6 @@ func (u *ui) portsView(gtx layout.Context) layout.Dimensions {
 			)
 		}
 		parts := []layout.Widget{head, u.pathEditor("Program", "", &r.path, askProgram("Program of "+r.port.Name, nil))}
-		if r.problem != "" {
-			parts = append(parts, u.label("Not usable now: "+r.problem, red, 13))
-		}
 		parts = append(parts,
 			u.editor("Extra arguments", "e.g. +vid_preferbackend 3", &r.args),
 			u.editor("Environment (KEY=VALUE KEY2=VALUE2)", "", &r.env),

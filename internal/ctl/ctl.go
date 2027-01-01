@@ -77,75 +77,9 @@ func (c *Controller) Update(fn func(*config.Config)) error {
 	return nil
 }
 
-// Game returns the mode shown: a game family (config.GameDoom, config.GameQuake, ...).
-func (c *Controller) Game() string { return config.ParseGame(c.Config().Game) }
-
 // SetGame switches to a game's mode and remembers the choice.
 func (c *Controller) SetGame(game string) error {
 	return c.Update(func(n *config.Config) { n.Game = config.ParseGame(game) })
-}
-
-// Collections lists the server's collections for the current mode, each with the packages of
-// that game that can be downloaded.
-func (c *Controller) Collections(ctx context.Context) ([]bmm.Collection, error) {
-	cfg := c.Config()
-	if cfg.ServerURL == "" || cfg.Token == "" {
-		return nil, errors.New("set the server URL and token in Settings first")
-	}
-	cl := bmm.New(cfg.ServerURL, cfg.Token)
-	cols, err := cl.Collections(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// Count only packages of this game that have a published release, since the others cannot be
-	// downloaded here.
-	released, err := cl.ReleasedPackageIDs(ctx, "")
-	if err != nil {
-		return cols, nil
-	}
-	return filterCollections(cols, released, config.ParseGame(cfg.Game)), nil
-}
-
-// filterCollections keeps each collection's packages of game (by family) and drops collections
-// that only hold other games' packages. A collection the server files under another game is
-// dropped; an empty one is listed for its own game (Doom when the server does not say).
-func filterCollections(cols []bmm.Collection, released map[string]string, game string) []bmm.Collection {
-	out := cols[:0:0]
-	for _, col := range cols {
-		if col.Family != "" && col.Family != game {
-			continue
-		}
-		home := col.Family
-		if home == "" {
-			home = config.GameDoom
-		}
-		kept := col.PackageIDs[:0:0]
-		other := 0
-		for _, id := range col.PackageIDs {
-			switch f, ok := released[id]; {
-			case !ok:
-			case f == game:
-				kept = append(kept, id)
-			default:
-				other++
-			}
-		}
-		if len(kept) == 0 && (other > 0 || game != home) {
-			continue
-		}
-		col.PackageIDs = kept
-		out = append(out, col)
-	}
-	return out
-}
-
-// Selected returns the collection IDs chosen at the last sync of the current mode.
-func (c *Controller) Selected() []string {
-	st, err := state.Load(config.DataDir())
-	if err != nil {
-		return nil
-	}
-	return st.SelectedFor(c.Game())
 }
 
 // Job returns a snapshot of the sync state.
@@ -205,68 +139,21 @@ func (c *Controller) Cancel() {
 	c.mu.Unlock()
 }
 
-// Start begins a sync in the background; it fails if one is already running.
-func (c *Controller) Start(selected []string, deleteFiles bool) error {
-	c.mu.Lock()
-	if c.job.Running {
-		c.mu.Unlock()
-		return errors.New("a sync is already running")
-	}
-	st, err := state.Load(config.DataDir())
-	if err != nil {
-		c.mu.Unlock()
-		return err
-	}
-	cfg := c.cfg
-	ctx, cancel := context.WithCancel(context.Background())
-	c.cancel = cancel
-	c.job = Job{Running: true}
-	c.mu.Unlock()
-	c.changed()
-
-	go func() {
-		defer cancel()
-		deps := syncer.Deps{
-			Cfg: &cfg, Client: bmm.New(cfg.ServerURL, cfg.Token), State: st, DeleteFiles: deleteFiles,
-			Log:      func(m string) { c.mutate(func(j *Job) { j.Log = append(j.Log, m) }) },
-			Progress: func(n int64) { c.mutate(func(j *Job) { j.Done += n }) },
-			Total:    func(n int64) { c.mutate(func(j *Job) { j.Total = n }) },
-		}
-		sync := syncer.ForGame(config.ParseGame(cfg.Game))
-		if sync == nil {
-			sync = syncer.Sync
-		}
-		res, err := sync(ctx, deps, selected)
-		c.mutate(func(j *Job) {
-			j.Running, j.Finished = false, true
-			if res != nil {
-				j.Synced, j.Skipped = res.Synced, res.Skipped
-			}
-			if err != nil {
-				j.Error = err.Error()
-			}
-			j.Log = append(j.Log, finishLine(res, err))
-		})
-	}()
-	return nil
-}
-
 // finishLine is the last line of a sync's log, so the log never ends on a step that only looks
-// unfinished (a sync with nothing new to fetch logs little else).
-func finishLine(res *syncer.Result, err error) string {
-	var synced, skipped int
-	if res != nil {
-		synced, skipped = res.Synced, res.Skipped
-	}
+// unfinished (a sync with nothing new to fetch logs little else). errs is what stopped a game's sync.
+func finishLine(synced, skipped int, errs []string, cancelled bool) string {
+	count := fmt.Sprintf("%d synced, %d skipped", synced, skipped)
 	switch {
-	case errors.Is(err, context.Canceled):
-		return fmt.Sprintf("Cancelled after %d synced, %d skipped.", synced, skipped)
-	case err != nil:
-		return "Stopped: " + err.Error()
+	case cancelled:
+		return "Cancelled after " + count + "."
+	case len(errs) > 0 && synced+skipped == 0:
+		return "Stopped: " + strings.Join(errs, "; ")
+	case len(errs) > 0:
+		return "Not finished: " + count + ". " + strings.Join(errs, "; ")
 	case skipped == 0:
 		return fmt.Sprintf("Done: %d synced, all up to date.", synced)
 	}
-	return fmt.Sprintf("Done: %d synced, %d skipped (see the warnings above).", synced, skipped)
+	return "Done: " + count + " (see the warnings above)."
 }
 
 // SaveDevices lists the devices that have saves on the server.
@@ -325,7 +212,7 @@ func RunningPort(cfg config.Config) string {
 }
 
 // StartSaves syncs saves and backs up the settings files in the background. With pullFrom set
-// it copies that other device's saves here instead. It shares the job log with Start.
+// it copies that other device's saves here instead. It shares the job log with StartLibrary.
 func (c *Controller) StartSaves(pullFrom string) error {
 	if pullFrom == "" {
 		return c.startSaves(savesync.Sync, savesSummary)

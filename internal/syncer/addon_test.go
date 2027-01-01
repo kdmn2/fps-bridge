@@ -105,7 +105,7 @@ func TestAddonsShareTheirModsFolder(t *testing.T) {
 	d, base, f := addonSetup(t)
 	var log []string
 	d.Log = func(m string) { log = append(log, m) }
-	res, err := SyncQuake(context.Background(), d, []string{"maps"})
+	res, err := SyncGameDir(context.Background(), d, "quake", []string{"maps"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestAddonsShareTheirModsFolder(t *testing.T) {
 
 	// Nothing changed: everything is up to date.
 	log = nil
-	if res, err = SyncQuake(context.Background(), d, []string{"maps"}); err != nil || res.Synced != 5 {
+	if res, err = SyncGameDir(context.Background(), d, "quake", []string{"maps"}); err != nil || res.Synced != 5 {
 		t.Fatalf("%+v %v", res, err)
 	}
 	if n := strings.Count(strings.Join(log, "\n"), "up to date"); n != 5 {
@@ -151,7 +151,7 @@ func TestAddonsShareTheirModsFolder(t *testing.T) {
 	os.WriteFile(filepath.Join(ad, "s0.sav"), []byte("SAVE"), 0o644)
 	d.DeleteFiles = true
 	f.cols["less"] = []string{"mar"}
-	if _, err = SyncQuake(context.Background(), d, []string{"less"}); err != nil {
+	if _, err = SyncGameDir(context.Background(), d, "quake", []string{"less"}); err != nil {
 		t.Fatal(err)
 	}
 	if exists(filepath.Join(ad, "maps", "ad_roj1.bsp")) || !exists(filepath.Join(ad, "maps", "ad_mar.bsp")) || !exists(filepath.Join(ad, "progs.dat")) {
@@ -162,7 +162,7 @@ func TestAddonsShareTheirModsFolder(t *testing.T) {
 	}
 
 	// Nothing ticked: the add-on goes, then the mod; the save stays.
-	if _, err = SyncQuake(context.Background(), d, nil); err != nil {
+	if _, err = SyncGameDir(context.Background(), d, "quake", nil); err != nil {
 		t.Fatal(err)
 	}
 	if exists(filepath.Join(ad, "maps", "ad_mar.bsp")) || exists(filepath.Join(ad, "progs.dat")) || read(t, filepath.Join(ad, "s0.sav")) != "SAVE" {
@@ -180,7 +180,7 @@ func TestOwnFolderInstallMovesIntoTheMod(t *testing.T) {
 	d.DeleteFiles = true
 	f.oldServer = true
 	f.cols = map[string][]string{"one": {"roj"}}
-	if _, err := SyncQuake(context.Background(), d, []string{"one"}); err != nil {
+	if _, err := SyncGameDir(context.Background(), d, "quake", []string{"one"}); err != nil {
 		t.Fatal(err)
 	}
 	own := filepath.Join(base, "ad_roj1")
@@ -189,7 +189,7 @@ func TestOwnFolderInstallMovesIntoTheMod(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(own, "s0.sav"), []byte("SAVE"), 0o644)
 	f.oldServer = false
-	if _, err := SyncQuake(context.Background(), d, []string{"one"}); err != nil {
+	if _, err := SyncGameDir(context.Background(), d, "quake", []string{"one"}); err != nil {
 		t.Fatal(err)
 	}
 	if read(t, filepath.Join(base, "ad", "maps", "ad_roj1.bsp")) != "ROJ" || exists(filepath.Join(own, "progs.dat")) {

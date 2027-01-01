@@ -33,13 +33,10 @@ func (s *Server) Handler() http.Handler {
 		w.Write(indexHTML)
 	})
 	mux.HandleFunc("GET /api/state", s.getState)
-	mux.HandleFunc("GET /api/collections", s.getCollections)
 	mux.HandleFunc("POST /api/config", s.postConfig)
-	mux.HandleFunc("POST /api/sync", s.postSync)
 	mux.HandleFunc("POST /api/cancel", s.postCancel)
 	mux.HandleFunc("POST /api/answer", s.postAnswer)
 	mux.HandleFunc("POST /api/game", s.postGame)
-	mux.HandleFunc("POST /api/quake/scan", s.postQuakeScan)
 	mux.HandleFunc("GET /api/library", s.getLibrary)
 	mux.HandleFunc("POST /api/library/sync", s.postLibrarySync)
 	mux.HandleFunc("GET /api/play", s.getPlay)
@@ -105,17 +102,9 @@ func (s *Server) getState(w http.ResponseWriter, r *http.Request) {
 			"auto_sync_saves": cfg.AutoSyncSaves,
 			"verify_files":    cfg.VerifyFiles,
 			"device_saves":    cfg.SaveSpace == "device",
-			"quake_basedir":   cfg.Quake.BaseDir,
-			"quake_port":      cfg.Quake.Port,
-			"quake_args":      cfg.Quake.Args,
 		},
-		"game":  config.ParseGame(cfg.Game),
-		"games": s.games(cfg),
-		"quake": map[string]any{
-			"basedirs": s.Ctl.QuakeBaseDirs(),
-			"ports":    quakePorts(cfg),
-		},
-		"selected":     s.Ctl.Selected(),
+		"game":         config.ParseGame(cfg.Game),
+		"games":        s.games(cfg),
 		"selected_all": s.Ctl.SelectedAll(),
 		"job":          s.Ctl.Job(),
 	})
@@ -327,25 +316,6 @@ func (s *Server) postScan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"added": added})
 }
 
-func (s *Server) getCollections(w http.ResponseWriter, r *http.Request) {
-	cols, err := s.Ctl.Collections(r.Context())
-	if err != nil {
-		fail(w, http.StatusBadGateway, err)
-		return
-	}
-	type item struct {
-		ID          string `json:"id"`
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		Count       int    `json:"count"`
-	}
-	out := make([]item, 0, len(cols))
-	for _, col := range cols {
-		out = append(out, item{col.CollectionID, col.Name, col.Description, len(col.PackageIDs)})
-	}
-	writeJSON(w, 200, out)
-}
-
 func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
 	var raw map[string]*string
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&raw); err != nil {
@@ -365,9 +335,6 @@ func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
 		set("engine", &c.Engine)
 		set("default_iwad", &c.DefaultIWAD)
 		set("library_dir", &c.LibraryDir)
-		set("quake_basedir", &c.Quake.BaseDir)
-		set("quake_port", &c.Quake.Port)
-		set("quake_args", &c.Quake.Args)
 		set("device_id", &c.DeviceID)
 		set("iwad_dir", &c.IWADDir)
 		if v := raw["saves_token"]; v != nil && strings.TrimSpace(*v) != "" {
@@ -431,22 +398,6 @@ func (s *Server) postConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
-func (s *Server) postSync(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Selected    []string `json:"selected"`
-		DeleteFiles bool     `json:"delete_files"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
-		fail(w, 400, err)
-		return
-	}
-	if err := s.Ctl.Start(in.Selected, in.DeleteFiles); err != nil {
-		fail(w, http.StatusConflict, err)
-		return
-	}
-	writeJSON(w, 202, map[string]bool{"started": true})
-}
-
 func (s *Server) postCancel(w http.ResponseWriter, r *http.Request) {
 	s.Ctl.Cancel()
 	writeJSON(w, 200, map[string]bool{"ok": true})
@@ -460,15 +411,6 @@ func (s *Server) postAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": s.Ctl.Answer(in.Yes)})
-}
-
-// quakePorts lists the configured Quake ports for the page: label and whether it can start.
-func quakePorts(cfg config.Config) []map[string]any {
-	out := []map[string]any{}
-	for _, p := range cfg.Quake.Ports {
-		out = append(out, map[string]any{"label": p.Label(), "problem": p.Problem()})
-	}
-	return out
 }
 
 func (s *Server) postGame(w http.ResponseWriter, r *http.Request) {
@@ -491,19 +433,7 @@ func (s *Server) postGame(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"game": in.Game, "selected": s.Ctl.Selected()})
-}
-
-func (s *Server) postQuakeScan(w http.ResponseWriter, r *http.Request) {
-	added, err := s.Ctl.ScanQuakePorts()
-	if err != nil {
-		fail(w, 500, err)
-		return
-	}
-	if added == nil {
-		added = []string{}
-	}
-	writeJSON(w, 200, map[string]any{"added": added})
+	writeJSON(w, 200, map[string]any{"game": in.Game})
 }
 
 // getConflicts lists the saves that changed here and on the server.

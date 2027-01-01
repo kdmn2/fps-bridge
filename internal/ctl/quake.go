@@ -25,9 +25,6 @@ type QuakeMod struct {
 	state.QuakePackage
 }
 
-// QuakeMods lists the Quake packages installed in the current base folder, by title.
-func (c *Controller) QuakeMods() []QuakeMod { return c.GameMods(config.GameQuake) }
-
 // GameMods lists a gamedir game's packages installed in its current base folder, by title.
 func (c *Controller) GameMods(game string) []QuakeMod {
 	st, err := state.Load(config.DataDir())
@@ -36,10 +33,6 @@ func (c *Controller) GameMods(game string) []QuakeMod {
 	}
 	cfg := c.Config()
 	return gameMods(st, game, cfg.For(game).BaseDir)
-}
-
-func quakeMods(st *state.State, basedir string) []QuakeMod {
-	return gameMods(st, config.GameQuake, basedir)
 }
 
 // startMap is where Play starts a mod: the map the server names, else for Quake II the first
@@ -60,11 +53,6 @@ func gameMods(st *state.State, game, basedir string) []QuakeMod {
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Title) < strings.ToLower(out[j].Title) })
 	return out
-}
-
-// FindQuakeMod picks an installed Quake mod by package id, gamedir or title (ignoring case).
-func FindQuakeMod(st *state.State, basedir, name string) (QuakeMod, error) {
-	return FindGameMod(st, config.GameQuake, basedir, name)
 }
 
 // FindGameMod picks an installed mod of a gamedir game by package id, gamedir or title.
@@ -191,22 +179,12 @@ func PrepareGamePlay(cfg config.Config, st *state.State, game, mod, portID strin
 	return quake.NumberPaks(filepath.Join(m.BaseDir, m.Gamedir))
 }
 
-// RunBetweenSaves runs syncSaves, then cmd (waiting for it to exit), then syncSaves again. A
-// failed saves sync never keeps the player from playing; the result is then 1, as it is when the
-// game fails.
-func RunBetweenSaves(name string, cmd *exec.Cmd, syncSaves func() int, stderr io.Writer) int {
-	return RunBetweenSavesSwapped(name, cmd, syncSaves, nil, stderr)
-}
-
-// RunBetweenSavesSwapped is RunBetweenSaves that also gives the game its own saves while it runs
-// (swap: begin before the start, end after the exit; nil = none). A swap that cannot begin keeps
-// the game from starting, so saves of different packages never mix.
-func RunBetweenSavesSwapped(name string, cmd *exec.Cmd, syncSaves func() int, swap *SaveSwap, stderr io.Writer) int {
-	return RunBetweenSavesWith(name, cmd.Run, syncSaves, swap, stderr)
-}
-
-// RunBetweenSavesWith is RunBetweenSavesSwapped with run starting the game and waiting for it.
-func RunBetweenSavesWith(name string, run func() error, syncSaves func() int, swap *SaveSwap, stderr io.Writer) int {
+// RunBetweenSaves runs syncSaves, then run, which starts the game and waits for it to exit, then
+// syncSaves again. A failed saves sync never keeps the player from playing; the result is then 1,
+// as it is when the game fails. swap gives the game its own saves while it runs (begun before the
+// start, ended after the exit; nil = none); one that cannot begin keeps the game from starting, so
+// saves of different packages never mix.
+func RunBetweenSaves(name string, run func() error, syncSaves func() int, swap *SaveSwap, stderr io.Writer) int {
 	before := syncSaves()
 	if swap != nil {
 		if err := swap.Begin(); err != nil {
@@ -231,27 +209,8 @@ func RunBetweenSavesWith(name string, run func() error, syncSaves func() int, sw
 	return 0
 }
 
-// CheckQuakePlay reports why "play --game quake" with mod ("" = plain Quake) could
-// not start, without starting anything; label names what would start.
-func (c *Controller) CheckQuakePlay(mod string) (label string, err error) {
-	return c.CheckGamePlay(config.GameQuake, mod)
-}
-
-// CheckGamePlay is CheckQuakePlay for any gamedir game.
-func (c *Controller) CheckGamePlay(game, mod string) (label string, err error) {
-	st, err := state.Load(config.DataDir())
-	if err != nil {
-		return "", err
-	}
-	_, label, err = GamePlayCommand(c.Config(), st, game, mod, "")
-	return label, err
-}
-
-// ScanQuakePorts looks for Quake ports on this device, adds the new ones and drops listed ones
+// ScanGamePorts looks for a game's ports on this device, adds the new ones and drops listed ones
 // that are gone. It returns the labels of those added.
-func (c *Controller) ScanQuakePorts() ([]string, error) { return c.ScanGamePorts(config.GameQuake) }
-
-// ScanGamePorts is ScanQuakePorts for any gamedir game.
 func (c *Controller) ScanGamePorts(game string) ([]string, error) {
 	spec := quake.SpecFor(game)
 	if spec == nil {
@@ -297,9 +256,6 @@ func containsFlatpak(ps []quake.Port, id string) bool {
 	return false
 }
 
-// AddQuakePort adds a Quake port program by path.
-func (c *Controller) AddQuakePort(path string) error { return c.AddGamePort(config.GameQuake, path) }
-
 // AddGamePort adds a port program of a gamedir game by path.
 func (c *Controller) AddGamePort(game, path string) error {
 	spec := quake.SpecFor(game)
@@ -324,9 +280,6 @@ func (c *Controller) AddGamePort(game, path string) error {
 		gs.Ports = append(gs.Ports, p)
 	})
 }
-
-// QuakeBaseDirs lists the Quake base folders found on this device, the configured one first.
-func (c *Controller) QuakeBaseDirs() []string { return c.GameBaseDirs(config.GameQuake) }
 
 // IsGameBaseDir reports whether dir (~ allowed) holds the gamedir game: its base folder with the
 // identifying file (id1/pak0.pak for Quake).

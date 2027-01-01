@@ -38,9 +38,6 @@ func TestSaveDir(t *testing.T) {
 		}
 	}
 	c.SavesDir = "/s/<package>/<port>"
-	if got := c.SaveDir("p1", ""); got != "/s/p1/default" {
-		t.Errorf("no port: %s", got)
-	}
 }
 
 func TestMigrateLegacyDirs(t *testing.T) {

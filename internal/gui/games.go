@@ -302,7 +302,7 @@ func (u *ui) rowHead(s string) setRow {
 	}}
 }
 
-// line is a bordered row for what is not here.
+// dashed is a bordered row for what is not here.
 func (u *ui) dashed(gtx layout.Context, w layout.Widget) layout.Dimensions {
 	dims := u.box(gtx, u.theme.bg, 8, 62, u.inset(8, 10, 8, 18), w)
 	r := gtx.Dp(u.dp(8))
@@ -486,7 +486,7 @@ func (u *ui) folderRow(g, dir, sub string, on bool, pick func()) setRow {
 	}}
 }
 
-// setTitle and setNote head a page without a game.
+// pageHead heads a page without a game.
 func (u *ui) pageHead(s, sub string) setRow {
 	return setRow{w: func(gtx layout.Context, _ int) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(u.title(s, 32)),

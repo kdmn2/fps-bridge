@@ -28,7 +28,6 @@ type Game struct {
 	Steam []string // steamapps/common folder names
 	GOG   []string // usual folder names of other installs (below home and ~/Games)
 	Ports []string // ports that run it, in order of preference
-	Raze  string   // Raze's switch for the game, "" if none is needed
 }
 
 // Games are the Build base games, by slug (the server's base game slugs).

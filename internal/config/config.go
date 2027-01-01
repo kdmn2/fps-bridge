@@ -163,10 +163,7 @@ func (c Config) Clone() Config {
 }
 
 // For returns a copy of game's settings without creating anything; use Settings to change them.
-func (c Config) For(game string) Quake { return c.settingsOf(game) }
-
-// settingsOf is Settings without creating anything.
-func (c Config) settingsOf(game string) Quake {
+func (c Config) For(game string) Quake {
 	if game == GameDoom {
 		return c.doomSettings()
 	}
@@ -179,13 +176,10 @@ func (c Config) settingsOf(game string) Quake {
 	return Quake{}
 }
 
-// QuakePortByID returns the configured, usable Quake port named by id (see PortByID).
-func (c Config) QuakePortByID(id string) (*quake.Port, error) { return c.PortByID(GameQuake, id) }
-
 // PortByID returns game's configured, usable port named by id (see quake.Port.Matches); an
 // empty id means the default one (GamePort).
 func (c Config) PortByID(game, id string) (*quake.Port, error) {
-	gs := c.settingsOf(game)
+	gs := c.For(game)
 	if strings.TrimSpace(id) == "" {
 		if p := c.GamePort(game); p != nil {
 			return p, nil
@@ -217,7 +211,7 @@ func (c Config) PortByKey(game, key string) *quake.Port {
 	if key == "" {
 		return nil
 	}
-	gs := c.settingsOf(game)
+	gs := c.For(game)
 	for i := range gs.Ports {
 		if p := &gs.Ports[i]; Slug(p.Name) == key && p.Problem() == "" {
 			return p
@@ -232,7 +226,7 @@ func (c Config) QuakePort() *quake.Port { return c.GamePort(GameQuake) }
 // GamePort returns the port game's Play uses: the chosen one if it is usable, else the first
 // usable one (they are kept in order of preference). Nil if there is none.
 func (c Config) GamePort(game string) *quake.Port {
-	gs := c.settingsOf(game)
+	gs := c.For(game)
 	var first *quake.Port
 	for i := range gs.Ports {
 		p := &gs.Ports[i]
@@ -389,7 +383,7 @@ func (c *Config) ApplyDefaults() {
 	c.Game = ParseGame(c.Game)
 	c.moveVkQuake2()
 	for _, g := range []string{GameQuake, GameQuake2, GameHalfLife} {
-		gs := c.settingsOf(g)
+		gs := c.For(g)
 		bd := strings.TrimSpace(gs.BaseDir)
 		if bd == "~" || strings.HasPrefix(bd, "~/") {
 			bd = filepath.Join(home, strings.TrimPrefix(bd, "~"))
@@ -420,9 +414,6 @@ func (c Config) SaveDir(pkg, port string) string {
 		t = filepath.Join(t, "<package>", "<port>")
 	}
 	t = strings.ReplaceAll(t, "<package>", fsutil.SafeName(pkg))
-	if port == "" {
-		t = strings.ReplaceAll(t, "<port>", "default")
-	}
 	return filepath.Clean(strings.ReplaceAll(t, "<port>", fsutil.SafeName(port)))
 }
 
@@ -480,7 +471,7 @@ func (c *Config) SetDataDirs(game string, dirs map[string]string) {
 // 2 of Quake's vkQuake.
 func (c *Config) moveVkQuake2() {
 	var kept, moved []quake.Port
-	for _, p := range c.settingsOf(GameQuake).Ports {
+	for _, p := range c.For(GameQuake).Ports {
 		if p.Path != "" && quake.Quake2.KnownPort(filepath.Base(p.Path)) == quake.VkQuake2 {
 			moved = append(moved, quake.Port{Name: quake.VkQuake2, Path: p.Path})
 		} else {

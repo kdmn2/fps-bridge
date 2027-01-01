@@ -203,11 +203,6 @@ func GameFamily(f string) string {
 	return ""
 }
 
-// IsGameDirFamily reports a family whose mods are unpacked into a mod folder.
-func IsGameDirFamily(f string) bool {
-	return f == FamilyQuake || f == FamilyQuake2 || f == FamilyHalfLife
-}
-
 // Layout says how a release installs (servers from before it send none; see GameDir).
 type Layout struct {
 	Model    string `json:"model"` // "loadorder" or "gamedir"
@@ -316,22 +311,6 @@ func (c *Client) Collections(ctx context.Context) ([]Collection, error) {
 	return nil, fmt.Errorf("catalog kept changing while listing collections; try again")
 }
 
-// ReleasedPackageIDs returns the IDs of packages that have at least one published release, i.e.
-// the ones that can actually be downloaded, mapped to their family (see GameFamily). A non-empty
-// family limits the list to that family; the filter is also applied here, since older servers
-// ignore the query parameter.
-func (c *Client) ReleasedPackageIDs(ctx context.Context, family string) (map[string]string, error) {
-	pkgs, err := c.ReleasedPackages(ctx, family)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]string, len(pkgs))
-	for id, p := range pkgs {
-		out[id] = p.Family
-	}
-	return out, nil
-}
-
 // ReleasedPackage is what the package list tells about one downloadable package.
 type ReleasedPackage struct {
 	Family   string // see GameFamily
@@ -340,7 +319,9 @@ type ReleasedPackage struct {
 	Picture  *ScreenshotRef // nil without one
 }
 
-// ReleasedPackages is ReleasedPackageIDs with each package's base game.
+// ReleasedPackages returns the packages that have at least one published release, i.e. the ones
+// that can actually be downloaded, by ID. A non-empty family limits the list to that family; the
+// filter is also applied here, since older servers ignore the query parameter.
 func (c *Client) ReleasedPackages(ctx context.Context, family string) (map[string]ReleasedPackage, error) {
 	for attempt := 0; attempt < 3; attempt++ {
 		out := map[string]ReleasedPackage{}
@@ -394,34 +375,12 @@ func (c *Client) Package(ctx context.Context, id string) (*Package, error) {
 	return &p, nil
 }
 
-// Named is one taxonomy entry.
-type Named struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
-// Taxonomy maps category, tag, game and port IDs to display names.
-type Taxonomy struct {
-	Categories []Named `json:"categories"`
-	Tags       []Named `json:"tags"`
-	Games      []Named `json:"games"`
-	Ports      []Named `json:"ports"`
-}
-
 // Release is the part of a release's detail the bridge shows to the player.
 type Release struct {
 	ReleaseID string `json:"releaseId"`
 	PackageID string `json:"packageId"`
 	Version   string `json:"version"`
 	Notes     string `json:"notes"`
-}
-
-func (c *Client) Taxonomy(ctx context.Context) (*Taxonomy, error) {
-	var t Taxonomy
-	if err := c.get(ctx, "/taxonomy", nil, &t); err != nil {
-		return nil, err
-	}
-	return &t, nil
 }
 
 func (c *Client) Release(ctx context.Context, id string) (*Release, error) {

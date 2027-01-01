@@ -277,7 +277,7 @@ func latestRelease(d Deps, pkg *bmm.Package) (string, error) {
 // collection on the server (the library shows them as "Other").
 const OtherCollection = "other"
 
-// OtherGroup names the group of packages that are in no collection.
+// OtherGroup is that group's name in the library.
 const OtherGroup = "Other"
 
 // IsPackageChoice reports whether an entry of a choice is a single package (server package ids
@@ -380,7 +380,7 @@ func install(ctx context.Context, d Deps, iwads *iwadIndex, pl *plan) (state.Pac
 		loads := []string{p}
 		if strings.EqualFold(filepath.Ext(p), ".zip") {
 			// A zip that only wraps WADs cannot be loaded by the engine as it is.
-			files, skipped, wrapped, err := unpack.WrappedVerify(p, filepath.Join(dir, "unpacked"), d.Cfg.VerifyFiles)
+			files, skipped, wrapped, err := unpack.Wrapped(p, filepath.Join(dir, "unpacked"), d.Cfg.VerifyFiles)
 			if err != nil {
 				return state.Package{}, err
 			}

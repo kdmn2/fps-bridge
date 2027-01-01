@@ -105,7 +105,7 @@ func TestRunBetweenSaves(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	if rc := RunBetweenSaves(name, cmd, func() int { order = append(order, "sync"); return 0 }, &stderr); rc != 0 {
+	if rc := RunBetweenSaves(name, cmd.Run, syncs(0), nil, &stderr); rc != 0 {
 		t.Fatalf("rc = %d %s", rc, stderr.String())
 	}
 	if _, err := os.Stat(log); err != nil || strings.Join(order, ",") != "sync,sync" {
@@ -116,7 +116,7 @@ func TestRunBetweenSaves(t *testing.T) {
 	order = nil
 	os.Remove(log)
 	cmd, name, _ = GamePlayCommand(cfg, st, config.GameQuake, "ad", "")
-	if rc := RunBetweenSaves(name, cmd, syncs(1), &stderr); rc != 1 {
+	if rc := RunBetweenSaves(name, cmd.Run, syncs(1), nil, &stderr); rc != 1 {
 		t.Fatal("failed sync not reported")
 	}
 	if _, err := os.Stat(log); err != nil || len(order) != 2 {
@@ -127,7 +127,7 @@ func TestRunBetweenSaves(t *testing.T) {
 	order = nil
 	fakeExe(t, cfg.Quake.Ports[0].Path, log, 3)
 	cmd, name, _ = GamePlayCommand(cfg, st, config.GameQuake, "ad", "")
-	if rc := RunBetweenSaves(name, cmd, syncs(0), &stderr); rc != 1 || len(order) != 2 || !strings.Contains(stderr.String(), "Quakespasm") {
+	if rc := RunBetweenSaves(name, cmd.Run, syncs(0), nil, &stderr); rc != 1 || len(order) != 2 || !strings.Contains(stderr.String(), "Quakespasm") {
 		t.Fatalf("rc order=%v stderr=%q", order, stderr.String())
 	}
 }

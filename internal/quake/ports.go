@@ -53,11 +53,6 @@ var homeRoots = []string{fsutil.PortsFolder, "Apps", "Applications", "Games", "D
 
 const maxDepth = 3
 
-// ScanPorts looks for Quake ports (see Spec.ScanPorts).
-func ScanPorts(home string, pathDirs, flatpakRoots []string) []Port {
-	return Quake1.ScanPorts(home, pathDirs, flatpakRoots)
-}
-
 // ScanPorts looks for the game's ports: programs and AppImages below home's usual folders and in
 // the PATH directories, and Flatpaks in flatpakRoots. The first match of each kind wins.
 func (s *Spec) ScanPorts(home string, pathDirs, flatpakRoots []string) []Port {
@@ -133,9 +128,6 @@ func (s *Spec) portName(p string) string {
 // KnownPort is the name of the game's port that a program called name is, "" for none.
 func (s *Spec) KnownPort(name string) string { return s.portName(name) }
 
-// PortFromPath makes a Quake port of a program chosen by hand (see Spec.PortFromPath).
-func PortFromPath(p string) Port { return Quake1.PortFromPath(p) }
-
 // PortFromPath makes a port of a program chosen by hand, named after the known port it looks like.
 func (s *Spec) PortFromPath(p string) Port {
 	if name := s.portName(p); name != "" {
@@ -176,9 +168,6 @@ func (p Port) ProcessName() string {
 	}
 	return n
 }
-
-// FlatpakDataDirs lists the per-app folders of the known Quake Flatpaks below home.
-func FlatpakDataDirs(home string) []string { return Quake1.FlatpakDataDirs(home) }
 
 // FlatpakDataDirs lists the per-app folders of the game's known Flatpaks below home.
 func (s *Spec) FlatpakDataDirs(home string) []string {
